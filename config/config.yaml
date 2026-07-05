@@ -1,0 +1,15 @@
+listeners:
+  - address: 0.0.0.0
+    port: 8080
+    https: false
+
+app:
+  threads_num: 4
+  enable_session: false
+  log:
+    log_path: ""
+    log_level: DEBUG
+
+# App-specific settings (S3 endpoint, credentials, bucket) will be added here
+# once the S3Client is implemented. Read at runtime via app().getCustomConfig().
+custom_config: {}
