@@ -23,6 +23,7 @@ find_package(OpenSSL REQUIRED)
 
 add_executable(xkl-ws
     src/main.cpp
+    src/controllers/HealthController.cpp
 )
 
 target_link_libraries(xkl-ws PRIVATE
