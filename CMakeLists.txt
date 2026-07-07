@@ -24,6 +24,7 @@ find_package(OpenSSL REQUIRED)
 add_executable(xkl-ws
     src/main.cpp
     src/controllers/HealthController.cpp
+    src/s3/S3Client.cpp
 )
 
 target_link_libraries(xkl-ws PRIVATE
@@ -33,3 +34,11 @@ target_link_libraries(xkl-ws PRIVATE
     OpenSSL::SSL
     OpenSSL::Crypto
 )
+
+if(XKL_WS_BUILD_S3_SMOKETEST)
+    add_executable(s3_client_smoketest
+        tools/s3_client_smoketest.cpp
+        src/s3/S3Client.cpp
+    )
+    target_link_libraries(s3_client_smoketest PRIVATE CURL::libcurl OpenSSL::SSL OpenSSL::Crypto)
+endif()
