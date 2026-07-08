@@ -24,7 +24,9 @@ find_package(OpenSSL REQUIRED)
 add_executable(xkl-ws
     src/main.cpp
     src/controllers/HealthController.cpp
+    src/controllers/WaveformStateController.cpp
     src/s3/S3Client.cpp
+    src/docvalidate/DocCheck.cpp
 )
 
 target_link_libraries(xkl-ws PRIVATE

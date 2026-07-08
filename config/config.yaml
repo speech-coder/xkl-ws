@@ -1,6 +1,6 @@
 listeners:
   - address: 0.0.0.0
-    port: 8080
+    port: 3000
     https: false
 
 app:
@@ -10,6 +10,13 @@ app:
     log_path: ""
     log_level: DEBUG
 
-# App-specific settings (S3 endpoint, credentials, bucket) will be added here
-# once the S3Client is implemented. Read at runtime via app().getCustomConfig().
-custom_config: {}
+# App-specific settings, read at runtime via app().getCustomConfig().
+# Local dev values here point at s2-server; production deployment swaps
+# these for Garage endpoint/credentials - no code change required.
+custom_config:
+  s3:
+    endpoint: "http://localhost:9000"
+    region: "us-east-1"
+    access_key: "devkey"
+    secret_key: "devsecret123"
+    bucket: "xkl-dev"

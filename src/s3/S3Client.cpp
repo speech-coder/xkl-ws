@@ -97,6 +97,28 @@ size_t curlWriteToString(void *contents, size_t size, size_t nmemb, void *userp)
     return size * nmemb;
 }
 
+size_t curlCaptureContentType(char *buffer, size_t size, size_t nitems, void *userp)
+{
+    auto *out = static_cast<std::string *>(userp);
+    const size_t len = size * nitems;
+    const std::string line(buffer, len);
+    const std::string prefix = "content-type:";
+    if (line.size() >= prefix.size())
+    {
+        std::string lower = line.substr(0, prefix.size());
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
+        if (lower == prefix)
+        {
+            std::string value = line.substr(prefix.size());
+            // trim leading/trailing whitespace and CRLF
+            size_t start = value.find_first_not_of(" \t");
+            size_t end = value.find_last_not_of(" \t\r\n");
+            *out = (start == std::string::npos) ? "" : value.substr(start, end - start + 1);
+        }
+    }
+    return len;
+}
+
 }  // namespace
 
 S3Client::S3Client(Config config) : config_(std::move(config)) {}
@@ -238,6 +260,8 @@ S3Client::GetResult S3Client::getObject(const std::string &key) const
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWriteToString);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &result.body);
+    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, curlCaptureContentType);
+    curl_easy_setopt(curl, CURLOPT_HEADERDATA, &result.contentType);
 
     CURLcode res = curl_easy_perform(curl);
     if (res != CURLE_OK)
