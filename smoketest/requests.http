@@ -1,0 +1,35 @@
+### xkl-ws MVP smoke test
+### Compatible with VS Code's "REST Client" extension and JetBrains' HTTP Client.
+### Prerequisites: s2-server running on :9000, xkl-ws running on :3000 (see README.md).
+
+@baseUrl = http://localhost:3000
+
+### 1. Health check
+# Expect: 200, {"status":"ok"}
+GET {{baseUrl}}/health
+
+### 2. Store a valid waveform state document
+# Expect: 201, {"key":"waveforms/demo-1/state.yaml"}
+PUT {{baseUrl}}/v1/waveforms/demo-1/state
+Content-Type: application/yaml
+
+schema:
+  name: xyz
+  version: 1
+labels:
+  - {time_ms: 120.5, text: b1}
+
+### 3. Read the stored state back
+# Expect: 200, body matches what was PUT above
+GET {{baseUrl}}/v1/waveforms/demo-1/state
+
+### 4. Store an invalid document (missing top-level schema field)
+# Expect: 400, {"error":"missing required top-level 'schema' field ..."}
+PUT {{baseUrl}}/v1/waveforms/demo-2/state
+Content-Type: application/yaml
+
+foo: bar
+
+### 5. Read a waveform state that was never stored
+# Expect: 404, {"error":"waveform state not found: does-not-exist"}
+GET {{baseUrl}}/v1/waveforms/does-not-exist/state
