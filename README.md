@@ -19,6 +19,113 @@ from — not built directly as part of this project:
 
 Licensed GPLv2 (see `LICENSE`), same as the original xkl repository.
 
+## Local development
+
+Assumes build dependencies are already installed (see `CMakeLists.txt` for
+what's needed) and you're working from a WSL Ubuntu shell.
+
+### Start s2-server (local S3-compatible storage)
+
+```sh
+S2_SERVER_USER=devkey S2_SERVER_PASSWORD=devsecret123 S2_SERVER_BUCKETS=xkl-dev \
+    ~/go/bin/s2-server &
+```
+
+Listens on `:9000` (S3 API) and `:9001` (web console). The credentials must
+match `custom_config.s3` in `config/config.yaml`. Install it once with
+`go install github.com/mojatter/s2/cmd/s2-server@latest` if `~/go/bin/s2-server`
+doesn't exist yet.
+
+### Stop s2-server
+
+```sh
+pkill -x s2-server
+```
+
+Use `-x` (exact process-name match), not `-f` — `pkill -f s2-server` matches
+against the *full command line* of every process, which can accidentally
+match the shell command you just typed to invoke it.
+
+### Build and run xkl-ws
+
+```sh
+cmake -S . -B build
+cmake --build build -j
+./build/xkl-ws &
+```
+
+Listens on `:3000` (see `config/config.yaml`; port `8080` is reserved for a
+future web client). Stop it the same way: `pkill -x xkl-ws`.
+
+### Run the smoke test
+
+Two equivalent ways to exercise the same request sequence (health check, PUT
+a valid waveform state, read it back, PUT an invalid one and confirm `400`,
+GET a missing one and confirm `404`):
+
+**Headless, via the script** — good for CI or a quick pass/fail check:
+
+```sh
+./smoketest/run.sh
+```
+
+Runs everything via `curl`, prints `OK`/`FAIL` per assertion, and exits
+non-zero if anything fails. Point it at a different host/port with
+`BASE_URL=http://localhost:3000 ./smoketest/run.sh`.
+
+**Interactively, via the `.http` file** — good for exploring or debugging one
+request at a time:
+
+Open `smoketest/requests.http` in an editor with the VS Code [REST
+Client](https://marketplace.visualstudio.com/items?itemName=humao.rest-client)
+extension, or in a JetBrains IDE (built-in HTTP Client support). Each `###`
+block shows a "Send Request" link/gutter icon — click it to fire that request
+and see the live response inline, without needing the other requests to run
+first.
+
+### Adding new requests to `smoketest/requests.http`
+
+The file format:
+
+```http
+### <short description, shown as the block's name in the editor>
+# Expect: <status code>, <what the body should look like>
+<METHOD> {{baseUrl}}/<path>
+<Header-Name>: <value>
+
+<body, if any (blank line above it separates headers from body)>
+```
+
+- `@baseUrl = http://localhost:3000` is defined once at the top of the file —
+  always reference it as `{{baseUrl}}` in new requests rather than
+  hardcoding the host, so repointing the whole file at a different port only
+  means editing that one line.
+- The `# Expect: ...` line is our own convention (not enforced by the
+  tooling) — keep adding one so the file stays readable as a spec, not just
+  a request log.
+- `###` is what separates requests — anything between one `###` line and the
+  next is a single, independently-runnable request.
+
+Example — adding a check for a second waveform id:
+
+```http
+### 6. Store a second waveform's state
+# Expect: 201, {"key":"waveforms/demo-3/state.yaml"}
+PUT {{baseUrl}}/v1/waveforms/demo-3/state
+Content-Type: application/yaml
+
+schema:
+  name: xyz
+  version: 1
+labels:
+  - {time_ms: 80.0, text: onset}
+```
+
+If you add a check here that should also be part of the automated pass/fail
+run, add the matching `check_status`/`check_contains` calls to
+`smoketest/run.sh` too — the two files cover the same sequence but aren't
+auto-synced.
+
 ## Status
 
 MVP in progress: Drogon-based HTTP service reading/writing waveform analysis
