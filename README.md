@@ -24,27 +24,31 @@ Licensed GPLv2 (see `LICENSE`), same as the original xkl repository.
 Assumes build dependencies are already installed (see `CMakeLists.txt` for
 what's needed) and you're working from a WSL Ubuntu shell.
 
-### Start s2-server (local S3-compatible storage)
+### Start / stop s2-server (local S3-compatible storage)
 
 ```sh
-S2_SERVER_USER=devkey S2_SERVER_PASSWORD=devsecret123 S2_SERVER_BUCKETS=xkl-dev \
-    ~/go/bin/s2-server &
+./scripts/start-s2-server.sh
+./scripts/stop-s2-server.sh
 ```
 
-Listens on `:9000` (S3 API) and `:9001` (web console). The credentials must
-match `custom_config.s3` in `config/config.yaml`. Install it once with
-`go install github.com/mojatter/s2/cmd/s2-server@latest` if `~/go/bin/s2-server`
-doesn't exist yet.
+Install `s2-server` once with `go install github.com/mojatter/s2/cmd/s2-server@latest`
+if `~/go/bin/s2-server` doesn't exist yet.
 
-### Stop s2-server
+`start-s2-server.sh` is a no-op if it's already running, and prints the S3
+API/console URLs, the data root, and log location once it's up. Defaults
+(overridable by exporting the same-named variable before running the
+script):
 
-```sh
-pkill -x s2-server
-```
+| Variable | Default | Purpose |
+|---|---|---|
+| `S2_SERVER_USER` | `devkey` | access key — must match `custom_config.s3.access_key` in `config/config.yaml` |
+| `S2_SERVER_PASSWORD` | `devsecret123` | secret key — must match `custom_config.s3.secret_key` |
+| `S2_SERVER_BUCKETS` | `xkl-dev` | bucket(s) auto-created on startup |
+| `S2_SERVER_ROOT` | `~/s2-data` | where object data actually lives on disk |
 
-Use `-x` (exact process-name match), not `-f` — `pkill -f s2-server` matches
-against the *full command line* of every process, which can accidentally
-match the shell command you just typed to invoke it.
+`stop-s2-server.sh` uses `pkill -x` (exact process-name match), not `-f` —
+`pkill -f` matches against the *full command line* of every process, which
+can accidentally match the shell command you just typed to invoke it.
 
 ### Build and run xkl-ws
 
