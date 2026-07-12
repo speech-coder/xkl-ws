@@ -44,7 +44,17 @@ script):
 | `S2_SERVER_USER` | `devkey` | access key — must match `custom_config.s3.access_key` in `config/config.yaml` |
 | `S2_SERVER_PASSWORD` | `devsecret123` | secret key — must match `custom_config.s3.secret_key` |
 | `S2_SERVER_BUCKETS` | `xkl-dev` | bucket(s) auto-created on startup |
-| `S2_SERVER_ROOT` | `~/s2-data` | where object data actually lives on disk |
+| `S2_SERVER_ROOT` | `/mnt/d/Officina/data` | where object data actually lives on disk |
+
+`S2_SERVER_ROOT` points at `D:\Officina\data` (Windows) via WSL's `/mnt/d`
+DrvFs mount, so the data is browsable from both Ubuntu and Windows Explorer.
+Two things worth knowing about that drive specifically:
+- It's **exFAT** (a Samsung T5 portable SSD), which lacks POSIX permissions/
+  symlinks that WSL tries to synthesize — `ls -la` on `/mnt/d` directly can
+  throw `Operation not supported`, but plain file read/write (all `s2-server`
+  actually needs) works fine; verified end-to-end via `smoketest/run.sh`.
+- It's a **removable drive** — if it's unplugged, `s2-server` won't be able
+  to read/write and will error until it's reconnected.
 
 `stop-s2-server.sh` uses `pkill -x` (exact process-name match), not `-f` —
 `pkill -f` matches against the *full command line* of every process, which
