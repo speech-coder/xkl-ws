@@ -34,6 +34,24 @@ what's needed) and you're working from a WSL Ubuntu shell.
 Install `s2-server` once with `go install github.com/mojatter/s2/cmd/s2-server@latest`
 if `~/go/bin/s2-server` doesn't exist yet.
 
+**Where its source lives and how to update it**: `go install` isn't a git
+clone — it fetches the module into Go's module cache, not a working
+checkout you `git pull`:
+- Source: `~/go/pkg/mod/github.com/mojatter/s2@vX.Y.Z/` (read-only — Go
+  treats each cached version as immutable, not something to edit in place).
+- Compiled binary: `~/go/bin/s2-server`, separate from the source above.
+
+To update to the latest release, just re-run the install command:
+
+```sh
+go install github.com/mojatter/s2/cmd/s2-server@latest
+```
+
+This fetches whatever the newest GitHub tag is, caches it as a new
+`s2@vX.Y.Z` entry alongside the old one (old versions aren't auto-deleted),
+and rebuilds `~/go/bin/s2-server` against it. `go clean -modcache` clears
+the whole module cache if you want to prune old versions.
+
 `start-s2-server.sh` is a no-op if it's already running, and prints the S3
 API/console URLs, the data root, and log location once it's up. Defaults
 (overridable by exporting the same-named variable before running the
