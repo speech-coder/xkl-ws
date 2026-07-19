@@ -81,13 +81,21 @@ can accidentally match the shell command you just typed to invoke it.
 ### Build and run xkl-ws
 
 ```sh
-cmake -S . -B build
-cmake --build build -j
-./build/xkl-ws &
+./scripts/start-xkl-ws.sh
+./scripts/stop-xkl-ws.sh
 ```
 
 Listens on `:3000` (see `config/config.yaml`; port `8080` is reserved for a
-future web client). Stop it the same way: `pkill -x xkl-ws`.
+future web client).
+
+`start-xkl-ws.sh` is a no-op if it's already running. It otherwise runs
+`cmake --build` first (configuring `build/` if it doesn't exist yet), so
+you're never accidentally running stale code — skip that with `SKIP_BUILD=1`
+if you just want to (re)start the existing binary. It also warns (but
+doesn't block) if `s2-server` isn't reachable on `:9000`, since reads/writes
+will fail without it. Override `BUILD_DIR`/`LOG_FILE` the same way if
+needed. `stop-xkl-ws.sh` uses `pkill -x`, same rationale as
+`stop-s2-server.sh` above.
 
 ### Run the smoke test
 
