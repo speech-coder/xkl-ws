@@ -8,7 +8,7 @@ set -euo pipefail
 S2_SERVER_USER="${S2_SERVER_USER:-devkey}"
 S2_SERVER_PASSWORD="${S2_SERVER_PASSWORD:-devsecret123}"
 S2_SERVER_BUCKETS="${S2_SERVER_BUCKETS:-xkl-dev}"
-S2_SERVER_ROOT="${S2_SERVER_ROOT:-/mnt/d/Officina/data}"
+S2_SERVER_ROOT="${S2_SERVER_ROOT:-/mnt/d/officina/data}"
 S2_BIN="${S2_BIN:-$HOME/go/bin/s2-server}"
 LOG_FILE="${LOG_FILE:-/tmp/s2-server.log}"
 
