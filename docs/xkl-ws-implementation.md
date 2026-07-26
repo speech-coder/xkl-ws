@@ -38,14 +38,12 @@ already builds, not a greenfield plan.
 | C10 | **Canonical rate defaults to 10 kHz**, matching the legacy system, explicitly overridable per request via `source.resample_to`. Comparability against the original xkl is the priority: a resampler sitting between the port and its reference would muddy exactly the thing the golden fixtures test. A 5 kHz band also covers F5 (~4.5 kHz), which `lspecto/lsp.h:101` — *"Number of formants in 5 kHz"*, `nfcascade = 5` — was designed around. See §1.2. |
 | C11 | **HTTP caching is by `ETag: "<content_hash>"`**, not by URL path — analysis params live in the body, so the path cannot be a correct cache key. |
 | C12 | **Arrow C++ is an apt dependency**, not a source build: `libarrow-dev` / `libparquet-dev` 23.0.1 on Ubuntu 26.04 (verified). |
+| C13 | **JSON with no `output.uri` returns layers inline, under `limits.inline_bytes`**, and `400` above it. The limit separates scalar tracks (f0+energy+zcr for 10 s ≈ 12 KB) from spectrograms (wideband 10 s ≈ 2.6 MB quantized); anywhere between the two works, so it is not a delicate number. |
+| C14 | **xkl-ws holds no S3 credentials.** The concierge owns bucket credentials and mints presigned PUT/GET URLs; xkl-ws does plain HTTP against them and is never a credential boundary. The existing `S3Client` (SigV4) stays for standalone/CLI use and is **off by default**. See §5. |
+| C15 | **`file://` is localhost-only.** Permitted only when the peer address is loopback — the Tauri desktop case, where UI and service share a machine, and local Python tests. Rejected with `403` otherwise, before any path resolution. Still confined to configured roots on top of that. See §5. |
 
 ### Still open
 
-- JSON response with no `output.uri` — inline under a size limit, or reject?
-  (Leaning: inline. The natural boundary is that scalar tracks fit and
-  spectrograms do not — f0+energy+zcr for 10 s is ~12 KB, a wideband
-  spectrogram is ~2.6 MB. A limit anywhere in between separates them cleanly.)
-- S3 credentials in xkl-ws, or presigned URLs minted by the concierge?
 - How much of §4–§5 the existing controllers already implement.
   (Current state: `GET /health`, `GET`/`PUT /v1/waveforms/{id}/state`, a
   hand-rolled SigV4 `S3Client`, and a syntactic YAML `DocCheck`. None of the
@@ -712,7 +710,7 @@ So:
 
 ```
 xkl-svelte-ui  ->  xkl-concierge                                 ->  xkl-ws
-                   GET /projects/{pid}/layers/{lid}/{t1}/{t2}/{v}     POST /analyze
+                   GET /projects/{pid}/layers/{lid}/{version}/...     POST /analyze
                    owns: namespace, versions, KV store,               owns: source.uri -> Arrow
                          time index, annotation search                pure function, no identity
 ```
@@ -855,13 +853,17 @@ superseded by `POST /analyze` plus `output.uri` and should be removed once
 |---|---|
 | `application/vnd.apache.arrow.stream` | stream IPC directly; `_manifest` last batch |
 | `application/json` | write Arrow to `output.uri`, return JSON `{ manifest, output_uri, bytes, layers[] }` |
-| `application/json` + no `output.uri` | return the manifest with layers inline **only** if under `limits.inline_bytes`; else `400` |
+| `application/json` + no `output.uri` | return the manifest with layers inline **only** if under `limits.inline_bytes`; else `400` (**C13**) |
 | `audio/wav` | synthesis routes only |
 
-Note the spec's own asymmetry: JSON responses are defined as "write the Arrow
-somewhere and tell me where," so a JSON request without an `output.uri` has no
-defined behaviour. The inline-under-a-limit rule above is my proposal; worth
-confirming, because the UI will want small results inline.
+The inline rule (**C13**) resolves an asymmetry in the original spec, which
+defined JSON responses as "write the Arrow somewhere and tell me where" and so
+left a JSON request without an `output.uri` undefined. Inline is what the UI
+wants for small results — an F0 track for a short utterance should not require
+a round trip through object storage — and the size limit is what stops someone
+inlining a spectrogram. The `400` should name the offending layers and their
+byte counts, so the caller knows which one to move to `output.uri` rather than
+having to guess.
 
 ---
 
@@ -898,22 +900,31 @@ Keyed by the content-addressed node key, not by session. `session_id` is a
 
 ### URI I/O
 
-`UriReader` / `UriWriter` over `file://`, `http(s)://`, `s3://`. Non-obvious
-requirements that need to be in from the start:
+`UriReader` / `UriWriter` over `file://`, `http(s)://`, and (standalone only)
+`s3://`. Non-obvious requirements that need to be in from the start:
 
 - **SSRF defence.** The service fetches attacker-influenceable URLs. Block
   link-local (`169.254.169.254`), loopback, and private ranges by default;
   allowlist in config; re-validate after DNS resolution and on every redirect.
 - Size cap before buffering; stream to temp file above a threshold.
 - Connect/read timeouts, bounded redirects.
-- `file://` confined to configured roots.
+- **`file://` is loopback-only (C15).** Check the peer address *before*
+  resolving the path, and return `403` for any non-loopback caller. The scheme
+  exists for two specific cases — a Tauri desktop build where UI and service
+  share a machine, and local Python tests — and in both the peer is loopback by
+  construction. Path-root confinement applies on top of this, not instead of
+  it: the two defend against different things (who is asking vs what they can
+  reach).
 
-**Recommendation on S3:** prefer having `xkl-concierge` mint presigned PUT
-URLs, so xkl-ws does a plain HTTP PUT and holds no bucket credentials. The spec
-gives xkl-ws an S3 client; that works, but it spreads credentials across two
-services and makes the analysis tier a security boundary it doesn't need to be.
-Keep the S3 client available for standalone/CLI use, off by default when running
-behind the concierge.
+**S3 (C14, decided):** the concierge owns bucket credentials and mints presigned
+PUT/GET URLs; xkl-ws does a plain HTTP request against them and holds no
+credentials. This keeps the analysis tier from being a security boundary it has
+no reason to be, and keeps secrets in one service instead of two.
+
+The existing hand-rolled SigV4 `S3Client` is **not deleted** — it stays for
+standalone and CLI use, where there is no concierge to mint URLs, and is
+**disabled by default** (`io.s3.enabled: false`). Enabling it is an explicit,
+auditable config change rather than the default posture.
 
 ### Config
 

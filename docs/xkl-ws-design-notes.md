@@ -139,10 +139,10 @@ Conflating them was the main correction to an earlier draft of this document.
 
 This is where `project_id`, `version`, and time-interval indexing belong. The
 concierge owns a namespace, a KV store, and revision history, so its URLs are
-addressable, cacheable resources:
+addressable, cacheable resources, for example:
 
 ```
-GET  /projects/{project_id}/layers/{layer_id}/{t1}/{t2}/{version}
+GET  /projects/{project_id}/layers/{layer_id}/{version}/...
 ```
 
 #### Tier 2 — xkl-ws (compute, stateless)
