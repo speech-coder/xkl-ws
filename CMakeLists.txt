@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(xkl-ws CXX)
+project(xkl-ws C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,6 +21,42 @@ find_package(yaml-cpp REQUIRED)
 find_package(CURL REQUIRED)
 find_package(OpenSSL REQUIRED)
 
+# ---------------------------------------------------------------------------
+# libxkl-core: the original xkl analysis numerics, minimally modified.
+#
+# Deliberately excluded (see docs/xkl-ws-implementation.md §3):
+#   lspecto/lsp.c       driver + Motif-era globals (88 mutable globals)
+#   lspecto/lspgrid.c   X11 plotting
+#   lspecto/lspscrip.c  PostScript/script output
+#   common/wavaudio.c   /dev/audio device I/O (superseded by browser capture, C2)
+#   common/getargs.c    CLI argument parsing
+#   syn/                KLSYN93 synthesiser - deferred, and 432 more globals
+#
+# -std=gnu89 matches the original build (legacy/../Makefile.vars). Unlike the
+# full legacy build this subset does NOT need -fcommon: it only references the
+# analysis config globals, which src/core/xkl_core_config.c defines once.
+#
+# NOT YET REENTRANT - see xkl_core_config.c. Do not call concurrently.
+# ---------------------------------------------------------------------------
+add_library(xkl-core STATIC
+    legacy/common/spectrum.c
+    legacy/common/wavio.c
+    legacy/common/wavdata.c
+    legacy/lspecto/lspdft.c
+    legacy/lspecto/lspfbank.c
+    legacy/lspecto/lspformant.c
+    legacy/lspecto/lspgetf0.c
+    legacy/lspecto/lspspec.c
+    src/core/xkl_core_config.c
+)
+target_include_directories(xkl-core PUBLIC legacy/common legacy/lspecto src/core)
+target_compile_options(xkl-core PRIVATE
+    -std=gnu89
+    -Wno-unused-result
+    -Wno-stringop-overflow
+)
+target_link_libraries(xkl-core PUBLIC m)
+
 add_executable(xkl-ws
     src/main.cpp
     src/controllers/HealthController.cpp
@@ -36,6 +72,12 @@ target_link_libraries(xkl-ws PRIVATE
     OpenSSL::SSL
     OpenSSL::Crypto
 )
+
+# Characterization harness: captures raw legacy analysis output so the global
+# refactor can be shown to change nothing. See tests/characterize.c.
+add_executable(characterize tests/characterize.c)
+target_link_libraries(characterize PRIVATE xkl-core)
+target_compile_options(characterize PRIVATE -std=gnu89 -Wno-unused-result)
 
 if(XKL_WS_BUILD_S3_SMOKETEST)
     add_executable(s3_client_smoketest
