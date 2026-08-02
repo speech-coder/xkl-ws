@@ -97,6 +97,39 @@ will fail without it. Override `BUILD_DIR`/`LOG_FILE` the same way if
 needed. `stop-xkl-ws.sh` uses `pkill -x`, same rationale as
 `stop-s2-server.sh` above.
 
+### Run the offline tests
+
+```sh
+./tests/run-all.sh
+```
+
+Builds `libxkl-core` + the characterization harness, then runs two
+complementary layers over the legacy analysis code. Neither needs a running
+service (the HTTP smoke test below is separate).
+
+| Layer | Question it answers |
+|---|---|
+| `tests/capture-baseline.sh` | *Did anything change?* SHA-256 per (waveform, mode), plus formant CSVs stored verbatim. |
+| `tests/python/` | *Is the output still valid?* Property tests — formants ordered and below Nyquist, `nforfreq` consistent with row count, channel counts uniform, the three spectral modes distinct, both container formats decoding identically. |
+
+The split matters when refactoring 1990s DSP C that has no other coverage. A
+behaviour-preserving change must keep both green. A *deliberate* numeric change
+fails the baseline while the properties stay green — review the new numbers,
+then re-record with:
+
+```sh
+./tests/capture-baseline.sh capture
+```
+
+Python tests are stdlib `unittest`, so they run with no install. They are
+written as `unittest.TestCase` classes, which pytest discovers unchanged once
+it is available — installing it needs `sudo apt install python3.14-venv` first,
+and is not required until M2 brings in `pyarrow`/`duckdb`.
+
+`tests/audit-globals.sh` reports the reentrancy audit (see
+`docs/xkl-ws-implementation.md` §3); `run-all.sh` prints it as information
+rather than a pass/fail gate.
+
 ### Run the smoke test
 
 Two equivalent ways to exercise the same request sequence (health check, PUT
