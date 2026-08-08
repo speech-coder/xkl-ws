@@ -9,3 +9,7 @@ compile_commands.json
 *.log
 .vscode/
 .idea/
+__pycache__/
+*.pyc
+.venv/
+tests/fixtures/*.new
