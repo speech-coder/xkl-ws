@@ -23,10 +23,27 @@ FIXTURES = REPO / "tests" / "fixtures"
 WAVE_DIR = Path.home() / "xkl" / "src" / "xkl_linux" / "WAVEFORMS"
 WAVE_RIFF = WAVE_DIR / "heavens_standard.wav"
 WAVE_NATIVE = WAVE_DIR / "heavens.wav"
+WAVE_CALDO = WAVE_DIR / "xkl-caldo-ghiaccio.wav"
 
-SAMPLE_RATE_HZ = 10_000          # both fixtures; see C10
-NYQUIST_HZ = SAMPLE_RATE_HZ // 2
+# Sample rates are per-file, not global: the corpus spans 10, 16 and 44.1 kHz
+# (see C10). Anything frequency-bounded must use the rate of the file under
+# test - caldo-ghiaccio's F5 sits at ~6.9 kHz, which is above the Nyquist of
+# the 10 kHz files entirely.
+SAMPLE_RATE_HZ = {
+    WAVE_RIFF: 10_000,
+    WAVE_NATIVE: 10_000,
+    WAVE_CALDO: 16_000,
+}
+
 MAX_INDEX = 8                    # lspformant.c MAX_INDEX - forfreq[8]/foramp[8]
+
+
+def nyquist_hz(wave: Path) -> int:
+    return SAMPLE_RATE_HZ[wave] // 2
+
+
+def ms_to_samples(ms: float, wave: Path) -> int:
+    return round(ms * SAMPLE_RATE_HZ[wave] / 1000.0)
 
 
 def require_characterize() -> None:

@@ -12,10 +12,10 @@ import unittest
 
 from xklws_test_support import (
     MAX_INDEX,
-    NYQUIST_HZ,
     WAVE_NATIVE,
     WAVE_RIFF,
     group_by_frame,
+    nyquist_hz,
     parse_formants,
     run_characterize,
 )
@@ -36,13 +36,14 @@ class FormantInvariants(unittest.TestCase):
 
     def test_frequencies_within_nyquist(self) -> None:
         """A formant above Nyquist is unrepresentable, so it is a bug."""
+        limit = nyquist_hz(WAVE_RIFF)
         for f in self.formants:
             with self.subTest(t=f.t_samples, index=f.index):
                 self.assertGreater(f.freq_hz, 0)
                 self.assertLess(
                     f.freq_hz,
-                    NYQUIST_HZ,
-                    f"F{f.index + 1}={f.freq_hz} Hz exceeds Nyquist {NYQUIST_HZ}",
+                    limit,
+                    f"F{f.index + 1}={f.freq_hz} Hz exceeds Nyquist {limit}",
                 )
 
     def test_frequencies_ordered_within_frame(self) -> None:
