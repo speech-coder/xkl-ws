@@ -1,0 +1,107 @@
+{
+  "_comment": [
+    "Ground-truth readings from the legacy Motif xkl v3.2.1 application,",
+    "transcribed from screenshots in xkl/src/xkl_linux/screenshots/.",
+    "",
+    "These are what the port must eventually reproduce (docs/xkl-ws-implementation.md §6).",
+    "",
+    "Provenance and conventions:",
+    "  - 'peaks' come from the SMOOTHED spectrum with peak-picking enabled.",
+    "  - 'hidden': true corresponds to the '*' prefix in the UI's FREQ/AMP list,",
+    "    which is how xklspec.c renders a formant inferred from the derivative",
+    "    rather than located as a real spectral peak. In lspecto/lspformant.c the",
+    "    same thing is encoded as a NEGATIVE frequency (line 137).",
+    "  - 'f0_hz': 0 means no pitch detected (unvoiced or failed detection);",
+    "    it is a legitimate value, not a missing reading.",
+    "  - The peak list varies in length between adjacent frames. Cursor moves of",
+    "    1-2 ms change it materially - see 847.19 vs 849.12, where the 2219 Hz",
+    "    peak disappears and a 7656 Hz peak appears. The spectrum slice is an",
+    "    instantaneous analysis at an arbitrary sample, NOT a point on a fixed",
+    "    grid, which is why the service needs a slice route taking an exact t",
+    "    plus per-request parameters."
+  ],
+  "source": {
+    "waveform": "xkl-caldo-ghiaccio.wav",
+    "sample_rate_hz": 16000,
+    "duration_s": 5.7,
+    "application": "XKL v3.2.1"
+  },
+  "slice_params": {
+    "dft_window_ms": 25.6,
+    "smoothed_window_ms": 25.6,
+    "representation": "smoothed",
+    "peak_picking": true
+  },
+  "readings": [
+    {
+      "t_ms": 836.94,
+      "screenshot": "spectrum-slice-3.jpg",
+      "f0_hz": 0,
+      "rms_db": 65,
+      "peaks": [
+        {"freq_hz": 172,  "amp": 62, "hidden": false},
+        {"freq_hz": 594,  "amp": 64, "hidden": false},
+        {"freq_hz": 1727, "amp": 60, "hidden": false},
+        {"freq_hz": 2233, "amp": 54, "hidden": true},
+        {"freq_hz": 3835, "amp": 49, "hidden": false},
+        {"freq_hz": 5623, "amp": 23, "hidden": true},
+        {"freq_hz": 6852, "amp": 30, "hidden": false}
+      ]
+    },
+    {
+      "t_ms": 847.19,
+      "screenshot": "spectrum-slice.jpg",
+      "f0_hz": 131,
+      "rms_db": 66,
+      "peaks": [
+        {"freq_hz": 203,  "amp": 63, "hidden": false},
+        {"freq_hz": 633,  "amp": 66, "hidden": false},
+        {"freq_hz": 1688, "amp": 61, "hidden": false},
+        {"freq_hz": 2219, "amp": 54, "hidden": false},
+        {"freq_hz": 3931, "amp": 47, "hidden": false},
+        {"freq_hz": 6852, "amp": 28, "hidden": false}
+      ]
+    },
+    {
+      "t_ms": 849.12,
+      "screenshot": "spectrum-slice-4.jpg",
+      "f0_hz": 131,
+      "rms_db": 66,
+      "peaks": [
+        {"freq_hz": 188,  "amp": 62, "hidden": false},
+        {"freq_hz": 650,  "amp": 66, "hidden": false},
+        {"freq_hz": 1680, "amp": 61, "hidden": false},
+        {"freq_hz": 3890, "amp": 47, "hidden": false},
+        {"freq_hz": 6859, "amp": 27, "hidden": false},
+        {"freq_hz": 7656, "amp": 17, "hidden": false}
+      ]
+    },
+    {
+      "t_ms": 852.0,
+      "screenshot": "reported by user, not screenshotted",
+      "f0_hz": 130,
+      "rms_db": 67,
+      "peaks": [
+        {"freq_hz": 180,  "amp": 62, "hidden": false},
+        {"freq_hz": 663,  "amp": 66, "hidden": false},
+        {"freq_hz": 1664, "amp": 61, "hidden": false},
+        {"freq_hz": 3868, "amp": 48, "hidden": false},
+        {"freq_hz": 6875, "amp": 23, "hidden": false}
+      ]
+    },
+    {
+      "t_ms": 2838.19,
+      "screenshot": "spectrum-slice-2.jpg",
+      "f0_hz": 122,
+      "rms_db": 45,
+      "peaks": [
+        {"freq_hz": 116,  "amp": 26, "hidden": false},
+        {"freq_hz": 412,  "amp": 24, "hidden": true},
+        {"freq_hz": 1649, "amp": 32, "hidden": false},
+        {"freq_hz": 2500, "amp": 31, "hidden": false},
+        {"freq_hz": 3718, "amp": 35, "hidden": true},
+        {"freq_hz": 4406, "amp": 40, "hidden": false}
+      ]
+    }
+  ]
+}

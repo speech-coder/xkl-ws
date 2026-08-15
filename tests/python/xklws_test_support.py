@@ -17,6 +17,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 CHARACTERIZE = REPO / "build" / "characterize"
 FIXTURES = REPO / "tests" / "fixtures"
+SCREENSHOTS = Path.home() / "xkl" / "src" / "xkl_linux" / "screenshots"
 
 # One file per container format - RIFF and the native Klatt-lineage header.
 # See docs/xkl-ws-implementation.md §9.2.
