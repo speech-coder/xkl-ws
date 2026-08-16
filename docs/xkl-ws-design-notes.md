@@ -34,17 +34,22 @@ cursor.
 graph LR
     xkl_ws["xkl-ws service"]
     concierge["xkl-concierge service"]
+    nb_ws["nb-ws (nota bene)<br/>annotations"]
     svelte_ui["xkl-svelte-ui"]
     tests["xkl-test scripts"]
     kvstore["xkl-key-value store"]
+    nbstore["annotation store<br/>+ inverted index"]
     storage["S2 or Garage storage service"]
-    
+
     xkl_ws <--> concierge
     concierge <--> svelte_ui
     concierge <--> kvstore
+    concierge <--> nb_ws
+    nb_ws <--> nbstore
     xkl_ws <--> storage
     tests -.-> xkl_ws
     tests -.-> concierge
+    tests -.-> nb_ws
     tests -.-> storage
 ```
 xkl-ws service: Perform acoustic analysis on waveform data, including LP spectrum, spectrogram, and fundamental frequency contour.
@@ -52,6 +57,15 @@ xkl-ws service: Perform acoustic analysis on waveform data, including LP spectru
 xkl-concierge service: Provide reverse proxy service, user authentication, session management, and combination of analysis results from multiple registered web service sources into a single Arrow IPC response, retrieval and storage of analysis results using an embedded key-value store (e.g. BadgerDB), and persistence of analysis results to/from S3 backends (S2 or Garage).
 
 xkl-svelte-ui: a collection of connected Svelte web components for interacting with the acousic analysis results, that can be integrated in a Python streamlit app or a SvelteKit web app, exchanging data with the "xkl-concierge" proxy service using JSON and Arrow IPC.
+
+nb-ws (*nota bene*) service: owns text annotations — transcription, tiers,
+landmarks, parse trees — in its own store with an inverted index, and serves
+text search across the corpus ("which waveforms contain this word or phoneme?").
+Annotation traffic is small, frequent and human-driven, where analysis traffic
+is large, computed and immutable once produced; separating them means a label
+correction never rewrites an analysis blob. See
+[`xkl-arrow-schema.md`](xkl-arrow-schema.md) §8 for the ownership boundary and
+why annotations stay as Arrow *rows* rather than moving into the file header.
 
 xkl-test scripts: a collection of Python unit test suites, and http Rest client files, as well as Vitest JavaScript end-to-end browser tests for the xkl-ws and xkl-concierge services.
 
