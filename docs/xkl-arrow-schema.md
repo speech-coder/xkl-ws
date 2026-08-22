@@ -1,7 +1,7 @@
 # The xkl Arrow Schema (v1)
 
-**Status:** decided on the tall-layer encoding (A′); open on where text
-annotations live (§8).
+**Status:** decided — the tall-layer encoding (A′), annotations as rows, and
+`nb-ws` owning annotations on Postgres (§8.5).
 
 This is the interchange format for acoustic analysis across the whole *officina
 della voce* project. It is **not** an xkl-ws document. `xkl-ws` produces data in
@@ -25,7 +25,7 @@ the project's single record of what has been settled.
 | §0 | Why a tall table — the constraint that forces the encoding |
 | §1 | The canonical schema, layer catalogue, sizing, conventions |
 | §7 | Persistence: KV reassembly, Parquet corpora, DuckDB views |
-| §8 | **Open:** annotations in the header, and `nb-ws` |
+| §8 | Annotations stay as rows; `nb-ws` owns them on Postgres |
 
 ---
 
@@ -575,14 +575,17 @@ SELECT * FROM words JOIN f0 ON f0.t_samples BETWEEN words.t0 AND words.t1;
 
 ---
 
-## 8. Open: annotations in the header, and `nb-ws`
+## 8. Annotations and `nb-ws`
 
-**Proposal under review.** Move the `tier.*` text-annotation layer out of the
-rows and into the schema metadata as a serialized JSON string, so that a tool
-reading only the header learns the file's full content: transcription, every
-analysis layer's parameters, and labels indexed by time. Add a service,
-`nb-ws` (*nota bene*), that owns the header, exposes endpoints to modify it,
-and searches waveforms by annotation text.
+**Proposal that prompted this section.** Move the `tier.*` text-annotation layer
+out of the rows and into the schema metadata as a serialized JSON string, so
+that a tool reading only the header learns the file's full content:
+transcription, every analysis layer's parameters, and labels indexed by time.
+Add a service, `nb-ws` (*nota bene*), that owns the header, exposes endpoints to
+modify it, and searches waveforms by annotation text.
+
+**Outcome:** the service is adopted, the header change is not — the same goal is
+met by a derived summary (§8.3). Decisions in §8.5.
 
 ### 8.1 The need is real
 
@@ -720,11 +723,95 @@ xkl-ws it genuinely owns state):
 | `GET /search?term=hello&tier=words` | inverted-index lookup across the corpus |
 | `GET /projects/{pid}/summary` | the §8.3 projection, for header embedding |
 
-### 8.5 Decision needed
+### 8.5 Decisions
 
-- [ ] Confirm annotations stay as rows, with `xkl.summary` as a derived header
-      projection (§8.3) — or overrule and accept the trade-offs in §8.2.
-- [ ] Confirm `nb-ws` owns annotations outright rather than owning the Arrow
-      header (§8.4).
-- [ ] If `nb-ws` proceeds: does it share the concierge's BadgerDB instance or
-      run its own store?
+- **A1. Annotations stay as rows.** The header carries `xkl.summary`, a derived
+  projection (§8.3), never the authoritative annotation data.
+- **A2. `nb-ws` owns annotations outright**, exactly as `xkl-ws` owns acoustic
+  analysis — its own store, its own indexes, its own versioning. It does not own
+  the Arrow header.
+- **A3. `nb-ws` uses Postgres**, not the concierge's KV store. See §8.6.
+
+### 8.6 Why Postgres for the annotation store
+
+A KV store *can* serve as an inverted index. The §7.1 key design answers the
+motivating question directly — prefix-scanning
+`idx\0phones\0ae\0` enumerates every /ae/ token and its position, and that
+works well.
+
+It runs out at the query shapes that follow immediately after:
+
+| Want | KV | Postgres |
+|---|---|---|
+| "every /ae/ and where" | prefix scan | index lookup |
+| "F1/F2 at every /ae/" | app-side join against the formants layer | one SQL join |
+| "/ae/ within 50 ms of *apple*" | manual set intersection | range overlap predicate |
+| "mean F1 for /ae/ by speaker" | write a query engine | `GROUP BY` |
+| a new query shape | design + backfill + maintain a new index | add an index, or don't |
+
+**Scale is not an argument for anything specialised.** Annotations run about
+0.1 KB/s (§1.4): ~1 KB for a 10 s utterance, ~10 MB for 10,000 utterances, ~1 GB
+for a million. Any of these stores would hold the data; the question is purely
+which one makes the queries natural.
+
+Postgres fits this problem for one reason that is easy to miss:
+
+**`int8range` over canonical samples, indexed with GiST, makes time-overlap a
+native operation.**
+
+```sql
+CREATE TABLE annotations (
+  project_id  text        NOT NULL,
+  tier        text        NOT NULL,
+  label       text        NOT NULL,
+  span        int8range   NOT NULL,     -- canonical samples, half-open [t0, t1)
+  version     int         NOT NULL,
+  attrs       jsonb,
+  EXCLUDE USING gist (project_id WITH =, tier WITH =, span WITH &&)
+                WHERE (tier LIKE 'phones%')   -- optional: no overlap within a tier
+);
+CREATE INDEX ON annotations USING gist (span);
+CREATE INDEX ON annotations USING gin  (label gin_trgm_ops);
+
+-- everything overlapping the current viewport
+SELECT * FROM annotations
+WHERE project_id = $1 AND span && int8range($2, $3);
+```
+
+That viewport query is the one the UI issues on every scroll, and it is exactly
+what a KV store forces you to hand-roll. `int8range` also keeps §1.3's integer
+sample convention end to end — no float timestamps anywhere in the store.
+
+The rest follows: GIN for term lookup (trigram ops give partial and fuzzy
+matching for free), real joins, transactions and MVCC for concurrent human
+editing, and an `EXCLUDE` constraint if a tier should be non-overlapping by
+construction. Postgres may also already be in the stack for River, the
+scheduled-job runner.
+
+### 8.7 One query surface without one datastore
+
+The wish for a single backend is reasonable but points at the wrong layer. What
+is actually wanted is a single *query surface*, and DuckDB provides that by
+attaching Postgres and joining it against the Parquet corpus in one statement:
+
+```sql
+ATTACH 'dbname=nb' AS nb (TYPE postgres);
+
+SELECT a.label, f.f1_hz, f.f2_hz
+FROM 'corpus/layer_id=formants/*.parquet' f
+JOIN nb.annotations a ON f.t_samples <@ a.span
+WHERE a.tier = 'phones' AND a.label = 'ae';
+```
+
+So each kind of data sits where it belongs and one language reaches all of it:
+
+| Data | Store | Why |
+|---|---|---|
+| annotations | Postgres | small, transactional, heavily edited, range + text indexed |
+| analysis batches (hot) | concierge KV | blob writes, versioned, §7.1 key design |
+| analysis corpus (cold) | Parquet on S3/Garage | columnar scans, partitioned by `layer_id` |
+| *any* analytical question | DuckDB | attaches Postgres, reads Parquet, joins both |
+
+**Do not put the numeric layers in Postgres.** Quantized spectrograms at
+2.6 MB per 10 s (§1.5) across 10,000 utterances is ~26 GB of `bytea` — Postgres
+will store it and every query over it will be slow. Parquet exists for that.
