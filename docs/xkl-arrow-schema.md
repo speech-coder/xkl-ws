@@ -25,7 +25,7 @@ the project's single record of what has been settled.
 | §0 | Why a tall table — the constraint that forces the encoding |
 | §1 | The canonical schema, layer catalogue, sizing, conventions |
 | §7 | Persistence: KV reassembly, Parquet corpora, DuckDB views |
-| §8 | Annotations stay as rows; `nb-ws` owns them on Postgres |
+| §8 | Annotations stay as rows; `nb-ws` owns them — Postgres on the server, SQLite on the desktop |
 
 ---
 
@@ -730,7 +730,9 @@ xkl-ws it genuinely owns state):
 - **A2. `nb-ws` owns annotations outright**, exactly as `xkl-ws` owns acoustic
   analysis — its own store, its own indexes, its own versioning. It does not own
   the Arrow header.
-- **A3. `nb-ws` uses Postgres**, not the concierge's KV store. See §8.6.
+- **A3. `nb-ws` uses Postgres** on the server, not the concierge's KV store —
+  see §8.6 — and **SQLite in the desktop profile**, with one API and one schema
+  across both (§8.8).
 
 ### 8.6 Why Postgres for the annotation store
 
@@ -815,3 +817,90 @@ So each kind of data sits where it belongs and one language reaches all of it:
 **Do not put the numeric layers in Postgres.** Quantized spectrograms at
 2.6 MB per 10 s (§1.5) across 10,000 utterances is ~26 GB of `bytea` — Postgres
 will store it and every query over it will be slow. Parquet exists for that.
+
+### 8.8 Two deployment profiles: desktop and server
+
+The workshop has to run two ways — a Tauri desktop app for a single annotator,
+and Linux services in the cloud — and requiring Postgres on the desktop is an
+unacceptable install burden for one person annotating their own recordings.
+
+**`nb-ws` therefore ships in two profiles with one API.**
+
+| | Desktop (Tauri, single user) | Server (cloud, shared) |
+|---|---|---|
+| annotation store | **SQLite** — one file, no install | **Postgres** |
+| text search | FTS5 | GIN (+ `pg_trgm`) |
+| range query | compound index on `(t0, t1)` | GiST on a generated `int8range` |
+| corpus scope | the user's **local** corpus | shared, multi-user corpora |
+| concurrency | one writer, one user | MVCC, many writers |
+
+#### Scope the split correctly
+
+The dividing line is **single-user-local versus multi-user-shared, not one
+waveform versus many.** It is tempting to limit the desktop build to "search the
+current waveform only," but that would cripple it for its central use case: an
+annotator with 500 recordings on a laptop asking *where are all my /ae/ tokens?*
+
+The numbers say there is no need to restrict it. A sentence carries on the order
+of 400 annotations across words, syllables, phonemes and landmarks, so a
+personal corpus of 1,000 recordings is ~400k rows — well inside what SQLite
+indexes comfortably. Desktop gets **local** corpus search; only *shared* corpora
+require the server.
+
+#### Keeping the two from drifting
+
+Two implementations that answer the same question differently would be
+poisonous in a research tool, where reproducibility is the point. Three rules
+prevent it.
+
+**1. The schemas are literally identical.** Store `t0` and `t1` as plain
+`BIGINT` in both. Postgres adds a *generated* column purely to hang the GiST
+index on, so neither side has a column the other lacks and migrating a desktop
+corpus to the server is a straight table copy:
+
+```sql
+-- both engines
+t0 BIGINT NOT NULL,          -- canonical samples, inclusive
+t1 BIGINT NOT NULL,          -- canonical samples, exclusive
+
+-- Postgres only: an index-bearing projection of the columns above
+span int8range GENERATED ALWAYS AS (int8range(t0, t1, '[)')) STORED
+```
+
+**2. Overlap is defined by a predicate both engines express identically.**
+
+```sql
+WHERE t0 < :range_end AND t1 > :range_start
+```
+
+Postgres may additionally use `span && int8range(:start, :end)` as a faster
+path, but the plain predicate above is the *semantic definition*. The engines
+cannot diverge on the viewport query — the one issued on every scroll — because
+both are specified in terms of the same comparison.
+
+**3. Same API, strict subset.** The desktop profile implements a subset of the
+server's routes; it never implements one *differently*. Routes needing shared
+corpora return `501 Not Implemented` and are omitted from `/capabilities`.
+Absent is discoverable by a client; present-but-subtly-different is not.
+
+#### The symmetry this buys
+
+The single-query-surface story (§8.7) holds in both profiles, because DuckDB
+attaches SQLite as readily as Postgres:
+
+```sql
+-- desktop
+ATTACH 'nb.sqlite'    AS nb (TYPE sqlite);
+-- server
+ATTACH 'dbname=nb'    AS nb (TYPE postgres);
+
+-- identical from here on
+SELECT a.label, f.f1_hz, f.f2_hz
+FROM 'corpus/layer_id=formants/*.parquet' f
+JOIN nb.annotations a ON f.t_samples >= a.t0 AND f.t_samples < a.t1
+WHERE a.tier = 'phones' AND a.label = 'ae';
+```
+
+An analyst's query ports unchanged between a laptop and the cluster, which is
+the property that makes the desktop build a genuine first-class deployment
+rather than a demo.
