@@ -904,3 +904,18 @@ WHERE a.tier = 'phones' AND a.label = 'ae';
 An analyst's query ports unchanged between a laptop and the cluster, which is
 the property that makes the desktop build a genuine first-class deployment
 rather than a demo.
+
+#### v1 is local; sharing is v2
+
+The desktop profile above, plus BadgerDB for analysis batches, is **v1**:
+single user, local corpus, no accounts and no sync. Multi-user shared corpora —
+and the merging of local annotations with remote ones that the project is
+ultimately for — is **v2**, specified in
+[`nb-ws-collaboration.md`](nb-ws-collaboration.md).
+
+That document exists because a handful of v1 choices cannot be retrofitted.
+Chiefly: **every annotation needs a stable UUID from the start**, without which
+merge is undecidable rather than merely difficult; annotations need provenance;
+and the N=3 undo window (§7.1) must not evict the version a client last synced
+from, or long offline periods silently degrade three-way merges into lossy
+two-way ones. Those must land in v1 even though nothing in v1 uses them.
