@@ -477,9 +477,15 @@ corrections:
   the wrong rows. This is the classic LSM-key bug.
 
 ```
-<project_id>\0<layer_id>\0<version:u32 BE>\0<t0:u64 BE>   ->  serialized RecordBatch
-<project_id>\0<layer_id>\0<version:u32 BE>\0__schema__    ->  serialized Schema
+<project_id>\0<layer_id>\0<version:16B>\0<t0:u64 BE>   ->  serialized RecordBatch
+<project_id>\0<layer_id>\0<version:16B>\0__schema__    ->  serialized Schema
 ```
+
+`project_id` and `version` are UUIDs — see
+[`nb-ws-collaboration.md`](nb-ws-collaboration.md) §2.0. The version **must** be
+UUIDv7 or ULID rather than UUIDv4: everything below depends on the version
+component sorting lexicographically in creation order, and v4 is random. Both
+v7 and ULID put a timestamp in their high bits and preserve that property.
 
 Given BadgerDB's ordered iteration, this yields directly:
 
@@ -487,8 +493,8 @@ Given BadgerDB's ordered iteration, this yields directly:
 |---|---|
 | read a viewport | range scan `[.. version, t0_start]` → `[.. version, t0_end]` |
 | replace a layer | write a new `version`; the old one stays until eviction |
-| undo | read `version - 1`; it is still present while within the retention window |
-| retain last N (N=3) | after each write, delete the `(project, layer)` prefix below `max_version - 2` |
+| undo | read the previous version id; still present while within the retention window |
+| retain last N (N=3) | after each write, scan the `(project, layer)` prefix in reverse and delete everything past the third version id — plus never the last synced base, see [`nb-ws-collaboration.md`](nb-ws-collaboration.md) §2.4 |
 | rebuild full stream | scan whole `(project, layer, version)` prefix in key order |
 
 Reassembly is safe across independently-computed chunks only because grids are

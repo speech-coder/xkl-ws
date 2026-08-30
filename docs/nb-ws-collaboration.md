@@ -1,7 +1,7 @@
 # nb-ws: sharing and merging annotations (v1 → v2)
 
-**Status:** v1 scope decided; v2 open, with a short list of v1 choices that must
-be made now because they cannot be retrofitted.
+**Status:** v1 scope decided. Of the v1 choices that cannot be retrofitted,
+§2.0 (project and version ids) is decided; §2.1–§2.5 are open. v2 is open.
 
 One of the project's goals is that annotations can be shared with anyone in the
 world, and that local work merges with remote work. That is a distributed-data
@@ -29,6 +29,45 @@ question below without painting them into a corner, *provided* §2 is honoured.
 These are cheap now and impossible later. Everything else in this document can
 be deferred; these cannot, because data created without them can never be
 merged retroactively.
+
+> **Decided so far:** §2.0 (project and version ids). §2.1–§2.5 remain open.
+
+### 2.0 Project ids and version ids are UUIDs — **decided**
+
+Every `project_id` and every version carries a stable, globally unique id.
+
+**Project id.** A UUID, paired with a separate human-readable name that may
+change freely. The UUID is identity; the name is a label. Without this, two
+labs both holding `project-1` collide the moment they exchange anything. Users
+should never see the UUID.
+
+**Version id.** This one earns its place for a reason worth stating: a
+monotonic integer version is meaningful only within a single replica. Alice's
+`v4` and Bob's `v4` are unrelated objects, so `base_rev` (§2.3) — "which remote
+revision was this derived from?" — is not expressible with counters. A globally
+unique version id makes it a direct pointer.
+
+**Use UUIDv7 or ULID, not UUIDv4.** The KV key in
+[`xkl-arrow-schema.md`](xkl-arrow-schema.md) §7.1 is
+
+```
+<project_id>\0<layer_id>\0<version>\0<t0:u64 BE>
+```
+
+and the version component is fixed-width big-endian *precisely so that
+lexicographic order is version order*. That is what makes "current version over
+this viewport" one contiguous scan and "retain the last N" a prefix delete.
+UUIDv4 is random and would break both. UUIDv7 (RFC 9562) and ULID both carry a
+timestamp in their high bits, so they are globally unique **and** sort by
+creation time; the key design survives unchanged with a wider version field.
+
+Keep a small local integer alongside the version id purely for display — an
+undo menu should read "version 3", not `018f3a2b-...`.
+
+**What this does not solve.** Project and version ids identify documents and
+revisions. They say nothing about individual annotations, so they do not make
+merge decidable on their own — §2.1 is still required and is still the item
+that cannot be retrofitted.
 
 ### 2.1 Every annotation needs a stable, globally unique id
 
