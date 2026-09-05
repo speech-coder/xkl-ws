@@ -1,7 +1,12 @@
-# The xkl Arrow Schema (v1)
+# The xkl Arrow Schema
 
-**Status:** decided — the tall-layer encoding (A′), annotations as rows, and
-`nb-ws` owning annotations on Postgres (§8.5).
+**Current: v2.** One row per frame, `int64` canonical samples, no `hop`, no
+`t1`, waveform referenced by URL. Annotations stay as rows, owned by `nb-ws`
+(§8.5). **One decision remains open: V2.4**, single type-erased stream versus
+one stream per layer.
+
+v1 (§0–§1) is retained below — the constraint §0 identifies still governs the
+format, and v1 is the design that implements the single-stream side of V2.4.
 
 This is the interchange format for acoustic analysis across the whole *officina
 della voce* project. It is **not** an xkl-ws document. `xkl-ws` produces data in
@@ -22,12 +27,247 @@ the project's single record of what has been settled.
 
 | Section | |
 |---|---|
-| §0 | Why a tall table — the constraint that forces the encoding |
-| §1 | The canonical schema, layer catalogue, sizing, conventions |
+| **V2** | **The current schema** — header, layers, time, and the open V2.4 question |
+| §0 | Why an Arrow stream constrains the encoding — still governs v2 |
+| §1 | v1's tall-chunk schema, layer catalogue, sizing (superseded; see V2.4) |
 | §7 | Persistence: KV reassembly, Parquet corpora, DuckDB views |
 | §8 | Annotations stay as rows; `nb-ws` owns them — Postgres on the server, SQLite on the desktop |
 
+## A short Arrow primer
+
+Worth stating plainly, because two different things get called "chunk".
+
+**Arrow is columnar.** A table of 1,000 rows × 3 columns is stored as three
+contiguous arrays of 1,000 values, not as 1,000 records of 3 fields. Reading
+every `t0` touches one tight array rather than striding over interleaved data.
+
+**A `RecordBatch` is a group of rows** — all columns, some row count, held
+together. A table is a sequence of RecordBatches that share one Schema. This is
+Arrow's own chunking, and it exists whatever we do.
+
+**An IPC stream is: one Schema message, then RecordBatch messages, then
+end-of-stream.** The single-Schema rule is what §0 is about, and why V2.4 is
+still open.
+
+So there were two unrelated "chunks" in v1: Arrow's RecordBatch (above), and
+v1's own trick of packing many *frames* into a single *row*. v2 removes the
+second. Rows are now one frame each, and batching is left to Arrow, where it
+belongs — a 2,000-frame spectrogram is 2,000 rows, delivered as one RecordBatch
+or several, and the KV store stores one RecordBatch per value (§7.1).
+
 ---
+
+# Schema v2 — current
+
+v2 is a deliberate simplification of v1 (§0–§1, retained below as the design it
+replaced). Four decisions drive it, each removing something rather than adding:
+
+| | v1 | v2 | why |
+|---|---|---|---|
+| row granularity | one row = a *chunk* of N frames | **one row = one frame** | removes the `values`/`n`/`dim` reshape |
+| `hop` | required, to place frames within a chunk | **gone** | each row states its own `t0` |
+| `t1` | explicit end per row | **gone** | derivable — see §V2.3 |
+| waveform | embedded as a layer | **referenced by URL** | removes the only chunked layer |
+
+The waveform decision is what makes the rest work. It was the one layer whose
+rows are individual samples rather than frames, so it was the only layer that
+*had* to be chunked, and chunking was the only reason `hop` existed. Take it out
+and the model is uniform: **every layer is one row per frame, and every row
+carries its own time.**
+
+## V2.1 The header
+
+String key/value pairs in Arrow schema metadata.
+
+### Source and PCM
+
+```
+xkl.format.version       "2"
+xkl.source.uri           original recording as delivered
+xkl.source.sha256
+xkl.source.capture_rate  Hz, as recorded
+
+xkl.pcm.uri              canonical-rate PCM - what the analysis actually ran on
+xkl.pcm.sha256           lets a consumer prove it has the exact signal
+xkl.pcm.sample_rate      Hz
+xkl.pcm.encoding         "pcm_s16le" | "pcm_f32le"
+xkl.pcm.duration_samples
+xkl.resampler            implementation + version + quality, e.g. "soxr/0.1.3/VHQ"
+```
+
+`xkl.pcm.uri` must reference the **canonical-rate** PCM, not only the original.
+Pointing at a 44.1 kHz source and expecting consumers to resample would
+reintroduce exactly the non-determinism §2.1 of the implementation plan exists
+to prevent: the resampler is part of the analysis, so its output has to be an
+addressable artifact. `xkl.pcm.sha256` is what turns "probably reproducible"
+into "verifiable".
+
+The waveform may still be embedded as a layer for self-contained archival or
+for the v1.5 export step in
+[`nb-ws-collaboration.md`](nb-ws-collaboration.md) — layers are optional, so a
+reader takes the layer if present and follows `xkl.pcm.uri` otherwise. Reference
+is the default because it is 11% smaller for a full working file and **62%**
+smaller for the scalar-only corpus case (§7), and because it separates audio
+from derived data, which the consent rules in that document require: a licence
+often permits sharing measurements while forbidding redistribution of the
+recording.
+
+### Corpus and provenance
+
+```
+xkl.corpus.name
+xkl.corpus.id                UUID (nb-ws-collaboration.md §2.0)
+xkl.recording.date           RFC3339
+xkl.recording.language       BCP-47, e.g. "it-IT"
+xkl.speaker.id               pseudonymous, stable within a corpus
+xkl.speaker.attributes       JSON: age band, sex, dialect - as consented
+xkl.transcription            plain text, the whole utterance
+xkl.licence                  SPDX identifier or free text
+xkl.consent                  what the speaker agreed to
+xkl.attribution              who to credit
+```
+
+### The type registry
+
+Each layer names a type, and each type resolves to an external parameter
+schema:
+
+```
+types.formants.lpc.klatt_v1  = /parameters/formants.klatt.yaml
+types.formants.lpc.klatt_v2  = /parameters/formants.klatt_v2.yaml
+types.spectrogram.dft.wb_v1  = /parameters/spectrogram.dft.wideband.yaml
+types.annotation.words.v1    = /parameters/annotation.words.yaml
+
+layers.formants              = formants.lpc.klatt_v2
+layers.spectrogram           = spectrogram.dft.wb_v1
+layers.words                 = annotation.words.v1
+```
+
+This replaces v1's inline `xkl.layer.<id>.params` JSON, and is better in three
+ways: the algorithm carries a **version** (`klatt_v1` vs `klatt_v2`) rather than
+being implied by a parameter set; parameter schemas are external, so they can be
+shared, cited and diffed; and layer names become legible —
+`formants.lpc.klatt_v2` rather than `spec.stft.n1024.h256`.
+
+The referenced YAML holds everything needed to reproduce or interpret the layer:
+window type and size, hop, algorithm parameters, units, dB conversion formula,
+band edges, and for annotation types the parsing grammar and tier rules.
+
+> Note that **hop lives here**, in the type's parameter schema, as a *property
+> of the analysis* — not as a column. It describes how the layer was produced;
+> it is no longer needed to locate rows.
+
+## V2.2 Layers
+
+| layer type | columns | notes |
+|---|---|---|
+| `spectrogram.{dft,lpc}.*` | `fixed_size_list<int16, nbins>` | 128/256/512 bins, dB × scale; formula in the type schema |
+| `spectrum-slice.{dft,lpc}.*` | same as spectrogram | same shape, arbitrary `t0`, usually finer parameters |
+| `formants.*` | `fixed_size_list<int32, 2×n>` | up to 5 (freq, amp) pairs; **negative freq = hidden formant** |
+| `pitch.*` | `fixed_size_list<int32, 2>` | (f0, amplitude); f0 = 0 means unvoiced/not detected |
+| `energy.*` | `int32` | dB |
+| `zero-crossing.*` | `int32` | |
+| `annotation.{tier}.*` | `utf8` | variable length; the type schema gives the parsing grammar |
+
+Two conventions carried over from the legacy code, both verified against the
+Motif application (see `tests/fixtures/golden-motif-xkl.json`):
+
+- **A negative formant frequency marks a *hidden* formant** — one inferred from
+  a same-sign slope max/min pair rather than located as a spectral peak
+  (`lspformant.c:137`). The magnitude is the estimate either way. The Motif UI
+  renders these with a `*` prefix. Consumers must take `abs()` to read a
+  frequency.
+- **`f0 = 0` is a legitimate reading**, not a null: it means no pitch was
+  detected. The reference frame at 836.94 ms reports it while still returning
+  seven formant peaks.
+
+## V2.3 Time
+
+**`t0` is an `int64` count of canonical samples**, not float milliseconds.
+
+The alternative in `simplified-arrow-schema.md` was `float32` milliseconds, and
+it does not survive the corpus:
+
+| elapsed | float32 ULP | still resolvable |
+|---|---|---|
+| 10 s | 0.001 ms | samples and 1 ms |
+| 10 min | 0.0625 ms | samples and 1 ms |
+| **17.5 min** | — | **sample resolution ends** |
+| 1 h | 0.25 ms | 1 ms only |
+| 90 min | 0.5 ms | 1 ms only |
+
+Past 17.5 minutes two adjacent 16 kHz samples collapse onto the same `float32`,
+so the "1 ms **or less**" requirement fails — and sub-millisecond is exactly
+what the spectrum slice needs; the golden readings sit at 847.19 and 849.12 ms.
+`int64` samples are exact for 18 million years, make equality a bit comparison
+(which annotation merge depends on —
+[`nb-ws-collaboration.md`](nb-ws-collaboration.md) §4.4), and make cross-layer
+alignment integer arithmetic.
+
+`xkl.pcm.sample_rate` converts to seconds when a human needs to see one.
+
+### Why there is no `t1`
+
+Derivable in every case, given three rules — all of them Praat conventions, so
+they aid TextGrid interop rather than fighting it:
+
+1. **Interval tiers tile gaplessly.** Silence is an explicit empty-label
+   interval. Without this, a word ending at 800 ms followed by one starting at
+   1200 ms would silently absorb 400 ms of pause, and every duration
+   measurement taken from it would be wrong.
+2. **Tier extent is in the header**, so the final interval has an end.
+3. **The type declares point vs interval.** Otherwise a landmark is
+   indistinguishable from an interval running to the next landmark. This is
+   Praat's `TextTier` / `IntervalTier` split.
+
+Frames need no `t1` at all: a spectrogram frame or spectrum slice is *centred*
+on its `t0`, and its extent is the window size in the type's parameter schema.
+
+## V2.4 The one thing v2 does not resolve: one stream or many
+
+§0 established the constraint that shapes everything: **an Arrow IPC stream
+carries exactly one Schema, and every batch in it must match.** v2's layers have
+genuinely different column types — `fixed_size_list<int16,257>` for a
+spectrogram, `fixed_size_list<int32,10>` for formants, `utf8` for annotations —
+so they cannot share one schema without erasing types.
+
+`simplified-arrow-schema.md` describes a single `data` column ranging over
+floats, integers and text. That is not expressible in Arrow, and choosing how to
+resolve it *is* the remaining design decision.
+
+**Option 1 — one stream, type-erased payload (v1's A′).**
+`data: large_list<float32>`, one schema for everything, pivot helpers shipped so
+consumers see natural shapes. Single self-contained file; standard readers; but
+type erasure and a pivot library to maintain in Python, JS and SQL.
+
+**Option 2 — one stream per layer (recommended).**
+Each layer gets its own schema and natural types. A spectrogram becomes a real
+`int16` matrix that `pyarrow` hands back as a 2D array with no reshaping.
+
+Reasons to prefer it now, which did not apply when §0 was written:
+
+- **The KV store already works this way.** §7.1 stores a Schema per
+  `(project, layer)` — per-layer schemas are already the storage reality, so
+  Option 1 type-erases on the wire only to re-separate at rest.
+- **It deletes the pivot-helper deliverable** (§1.8), roughly two days across
+  three languages, plus its ongoing maintenance.
+- **The corpus is already per-layer.** §7 partitions Parquet by `layer_id`.
+- **Bundling is a packaging problem, not a schema problem.** A multi-layer
+  document is a directory or a tar of per-layer `.arrow` files with a manifest —
+  which is §0's option D, rejected then for not being a single file, but the
+  intervening KV and Parquet designs both made per-layer the natural grain.
+
+The cost is that "one `.arrow` file per analysis" becomes "one per layer", so
+the single-artifact story moves up to the container. That is the trade to weigh.
+
+---
+
+> **Superseded by v2 above.** §0 and §1 describe the original tall-chunk
+> encoding. They are retained because the constraint §0 identifies still governs
+> the format (an Arrow stream carries one Schema), and because V2.4 is still
+> open — if the single-stream option wins, this is the design that implements
+> it. The layer catalogue, sizing tables and conventions below remain accurate
+> for that variant.
 
 ## 0. The one thing to settle first
 

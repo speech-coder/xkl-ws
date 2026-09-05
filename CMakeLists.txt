@@ -79,6 +79,14 @@ add_executable(characterize tests/characterize.c)
 target_link_libraries(characterize PRIVATE xkl-core)
 target_compile_options(characterize PRIVATE -std=gnu89 -Wno-unused-result)
 
+# Schema v2 example: one Arrow IPC stream per layer. Opt-in because it needs
+# libarrow-dev, which the service itself does not link yet.
+if(XKL_WS_BUILD_ARROW_EXAMPLE)
+    find_package(Arrow REQUIRED)
+    add_executable(arrow_v2_writer examples/arrow_v2_writer.cpp)
+    target_link_libraries(arrow_v2_writer PRIVATE Arrow::arrow_shared)
+endif()
+
 if(XKL_WS_BUILD_S3_SMOKETEST)
     add_executable(s3_client_smoketest
         tools/s3_client_smoketest.cpp
