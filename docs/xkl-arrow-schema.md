@@ -163,7 +163,7 @@ band edges, and for annotation types the parsing grammar and tier rules.
 |---|---|---|
 | `spectrogram.{dft,lpc}.*` | `fixed_size_list<int16, nbins>` | 128/256/512 bins, dB × scale; formula in the type schema |
 | `spectrum-slice.{dft,lpc}.*` | same as spectrogram | same shape, arbitrary `t0`, usually finer parameters |
-| `formants.*` | `fixed_size_list<int32, 2×n>` | up to 5 (freq, amp) pairs; **negative freq = hidden formant** |
+| `formants.*` | `n_peaks: int32`, `freq_hz: fixed_size_list<int32,8>`, `amp_db: fixed_size_list<int32,8>` | **8**, not 5 — see below; **negative freq = hidden formant** |
 | `pitch.*` | `fixed_size_list<int32, 2>` | (f0, amplitude); f0 = 0 means unvoiced/not detected |
 | `energy.*` | `int32` | dB |
 | `zero-crossing.*` | `int32` | |
@@ -180,6 +180,21 @@ Motif application (see `tests/fixtures/golden-motif-xkl.json`):
 - **`f0 = 0` is a legitimate reading**, not a null: it means no pitch was
   detected. The reference frame at 836.94 ms reports it while still returning
   seven formant peaks.
+
+**The formant width is 8, not 5.** An earlier draft of this table said "up to
+5 pairs", which the reference data contradicts: the frames at 836.94 ms and
+2838.19 ms carry seven and six peaks. Eight is the right bound because it is
+the legacy array bound — `lspformant.c` declares `forfreq[8]`/`foramp[8]` with
+`MAX_INDEX = 8`, and the tracker will fill all of them.
+
+`n_peaks` is authoritative; slots beyond it are zero-padded. Zero works as the
+sentinel because it is not a possible formant frequency and is distinct from a
+negative (hidden) one — a padding scheme of `-1` would have collided with the
+hidden-formant convention.
+
+Demonstrated end to end in `examples/` — the writer emits these three layers
+from the golden readings and the reader reproduces the Motif display exactly,
+`*` markers and all.
 
 ## V2.3 Time
 
