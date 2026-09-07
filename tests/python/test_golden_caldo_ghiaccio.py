@@ -165,7 +165,7 @@ class PortAgainstReference(unittest.TestCase):
         disagreement is about window length, not a broken algorithm.
         """
         ref = [p["freq_hz"] for p in self.ref["peaks"]]     # 180 663 1664 3868 6875
-        ours = [f.freq_hz for f in self.rows]                # 629 1691 2320 3875 7078
+        ours = [f.freq_hz for f in self.rows]                # 625 1690 2313 3872 7115
         for got, want in [(ours[0], ref[1]), (ours[1], ref[2]), (ours[3], ref[3])]:
             with self.subTest(got=got, want=want):
                 self.assertLessEqual(

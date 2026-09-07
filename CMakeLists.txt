@@ -85,6 +85,10 @@ if(XKL_WS_BUILD_ARROW_EXAMPLE)
     find_package(Arrow REQUIRED)
     add_executable(arrow_v2_writer examples/arrow_v2_writer.cpp)
     target_link_libraries(arrow_v2_writer PRIVATE Arrow::arrow_shared)
+
+    # End-to-end: real analysis from libxkl-core, emitted as schema v2.
+    add_executable(analyze_to_arrow examples/analyze_to_arrow.cpp)
+    target_link_libraries(analyze_to_arrow PRIVATE xkl-core Arrow::arrow_shared)
 endif()
 
 if(XKL_WS_BUILD_S3_SMOKETEST)
