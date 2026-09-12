@@ -130,6 +130,52 @@ and is not required until M2 brings in `pyarrow`/`duckdb`.
 `docs/xkl-ws-implementation.md` §3); `run-all.sh` prints it as information
 rather than a pass/fail gate.
 
+### Run the analysis end to end (legacy C → Arrow → Python)
+
+The Arrow examples are behind a build flag because the service does not link
+Arrow yet:
+
+```sh
+sudo apt install -y libarrow-dev libparquet-dev python3-pyarrow
+cmake -S . -B build -DXKL_WS_BUILD_ARROW_EXAMPLE=ON
+cmake --build build --target arrow_v2_writer analyze_to_arrow -j
+```
+
+Then analyse a real waveform and read the result back:
+
+```sh
+mkdir -p /tmp/xkl-e2e
+./build/analyze_to_arrow ~/xkl/src/xkl_linux/WAVEFORMS/xkl-caldo-ghiaccio.wav \
+    /tmp/xkl-e2e  16.0  1.0
+python3 -c "
+import pyarrow as pa
+with pa.ipc.open_stream('/tmp/xkl-e2e/formants.lpc.v1.arrow') as r: t = r.read_all()
+md = {k.decode(): v.decode() for k, v in t.schema.metadata.items()}
+print(t.num_rows, 'frames,', md['xkl.analysis.window_samples'], 'sample window')
+"
+```
+
+Arguments are `<wav> <outdir> [window_ms] [hop_ms]`. Every number is computed
+by `libxkl-core` — nothing is transcribed — and the header records the window,
+hop, LPC order and producer so a consumer can tell what produced them.
+
+**Window size is a parameter**, in milliseconds, resolved against each file's
+own rate. Comparing results across windows is a core feature of the original
+application, so it is exposed rather than fixed:
+
+```sh
+./build/analyze_to_arrow $WAV /tmp/narrow  6.4 10.0    # 102 samples @ 16 kHz
+./build/analyze_to_arrow $WAV /tmp/wide   16.0 10.0    # 256 samples
+```
+
+Requests above the legacy per-path limits are clamped with a note on stderr —
+see [`examples/README.md`](examples/README.md) for why, and for the format
+round-trip example that runs against the Motif reference readings.
+
+Both examples are covered by the Python suite above
+(`test_arrow_v2_example.py`, `test_analyze_to_arrow.py`), which skips cleanly
+when they have not been built.
+
 ### Run the smoke test
 
 Two equivalent ways to exercise the same request sequence (health check, PUT

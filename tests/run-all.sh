@@ -22,7 +22,13 @@ cd "$REPO" || exit 1
 fail=0
 
 echo "=== build ==="
-if ! cmake --build build --target xkl-core characterize -j "$(nproc)" 2>&1 | tail -3; then
+targets="xkl-core characterize"
+# The Arrow examples are opt-in; include them only if already configured, so
+# the tests that cover them run instead of skipping.
+if [ -e build/CMakeCache.txt ] && grep -q '^XKL_WS_BUILD_ARROW_EXAMPLE:.*=ON' build/CMakeCache.txt; then
+    targets="$targets arrow_v2_writer analyze_to_arrow"
+fi
+if ! cmake --build build --target $targets -j "$(nproc)" 2>&1 | tail -3; then
     echo "FAIL build" >&2
     exit 1
 fi
