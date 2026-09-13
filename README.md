@@ -7,17 +7,48 @@ S3-compatible object store for waveform and analysis-state persistence.
 This is a standalone service, developed separately from the original
 [xkl](https://github.com/speech-coder/xkl) desktop application.
 
+## Start here
+
+**[`docs/CONTINUING.md`](docs/CONTINUING.md)** — where the project stands, what
+is decided, what is open, and the facts that were expensive to establish. Read
+it first when picking the work up.
+
 ## `legacy/`
 
 Working DSP source copied from `speech-coder/xkl` (`src/xkl_linux/`), kept
 here as the reference material this service's C++ code is being distilled
-from — not built directly as part of this project:
+from:
 
-- `common/` — spectrum analysis and WAV I/O primitives
-- `lspecto/` — formant/LPC spectrum/F0 analysis
-- `syn/` — the KLSYN93 synthesizer
+- `common/` — spectrum analysis and WAV I/O primitives — **built**
+- `lspecto/` — formant/LPC spectrum/F0 analysis — **built**
+- `syn/` — the KLSYN93 synthesizer — reference only, deferred
+- `xkl/` — the Motif app's own analysis — **staged, not built**, see below
 
 Licensed GPLv2 (see `LICENSE`), same as the original xkl repository.
+
+### Two analysis implementations, and why
+
+`lspecto/` and `xkl/xklspec.c` are parallel implementations of the same
+algorithm lineage; the Motif application links the second and no part of the
+first. `libxkl-core` currently builds from `lspecto/`, and that turns out to be
+the wrong choice:
+
+**`lspecto/` cannot produce the smoothed (`CRIT_BAND`) spectrum at all** — the
+representation the Motif app displays and reads its formant peak list from,
+and therefore the source of every reference reading in
+`tests/fixtures/golden-motif-xkl.json`. Its `getspec()` has no branch for it
+and `sizfft` is a `static` local, so the call runs a zero-point FFT: measured
+0 non-zero values across 116,352 rows.
+
+`xkl/xklspec.c` has the branch, takes an explicit context struct rather than 74
+mutable globals, keeps window and FFT size as independent user parameters, and
+folds rather than truncates oversized windows. Its analysis functions contain
+no X11 at all — measured across all nine.
+
+The port is staged and fully specified in
+**[`docs/port-xklspec.md`](docs/port-xklspec.md)**; sources and rationale are in
+[`legacy/xkl/PROVENANCE.md`](legacy/xkl/PROVENANCE.md). Nothing in `legacy/xkl/`
+is compiled yet.
 
 ## Local development
 
