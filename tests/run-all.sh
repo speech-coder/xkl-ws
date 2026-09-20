@@ -22,7 +22,7 @@ cd "$REPO" || exit 1
 fail=0
 
 echo "=== build ==="
-targets="xkl-core characterize"
+targets="xkl-core characterize fbank_equivalence"
 # The Arrow examples are opt-in; include them only if already configured, so
 # the tests that cover them run instead of skipping.
 if [ -e build/CMakeCache.txt ] && grep -q '^XKL_WS_BUILD_ARROW_EXAMPLE:.*=ON' build/CMakeCache.txt; then
@@ -36,6 +36,10 @@ fi
 echo
 echo "=== numeric baseline (exact regression) ==="
 ./tests/capture-baseline.sh verify || fail=1
+
+echo
+echo "=== filter-bank equivalence (ported vs lspecto) ==="
+./build/fbank_equivalence | tail -2 || fail=1
 
 echo
 echo "=== property tests ==="

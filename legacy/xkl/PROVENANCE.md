@@ -1,15 +1,27 @@
 # `legacy/xkl/` — the Motif application's own analysis
 
-Copied verbatim from `speech-coder/xkl`, `src/xkl_linux/xkl/`, on 2026-07-28.
-**Not yet compiled into anything.** Staged for the port described in
-[`../../docs/port-xklspec.md`](../../docs/port-xklspec.md).
+Copied verbatim from `speech-coder/xkl`, `src/xkl_linux/xkl/`, on 2026-07-28,
+and staged for the port described in
+[`../../docs/port-xklspec.md`](../../docs/port-xklspec.md). The port has begun:
+step 1 (the filter bank) is complete, everything else is still staged only.
 
-| File | Lines | Why it is here |
+| File | Lines | Origin | Why it is here |
+|---|---|---|---|
+| `xklspec.c` | 3,306 | verbatim | contains the analysis the Motif app actually displays |
+| `xspec_util.h` | ~570 | verbatim | defines `XSPECTRO`, the context struct |
+| `xklspec.h` | ~75 | verbatim | prototypes |
+| `xspec_util.c` | 4,213 | verbatim | dependency closure not yet resolved. **Does not contain `makefbank`** — checked |
+
+## Local additions — not upstream files
+
+| File | Derived from | Local deltas |
 |---|---|---|
-| `xklspec.c` | 3,306 | contains the analysis the Motif app actually displays |
-| `xspec_util.h` | ~570 | defines `XSPECTRO`, the context struct |
-| `xklspec.h` | ~75 | prototypes |
-| `xspec_util.c` | 4,213 | dependency closure not yet resolved — may hold `makefbank` |
+| `xklspec_types.h` | `xspec_util.h:165-435` | numeric-only `XSPECTRO`: Motif members (`Widget`, `Pixmap`, `Display`) removed; **eight config fields added** that upstream never carried because this tree never held `makefbank` — `samrat`, `noutchan`, `ffilt1`, `ffilt2`, `bw1000`, `bw0`, `flinlog`, `bwspecto`; ten former statics and one `err_filter` appended. Field names, types and dimensions otherwise original. |
+| `xklfbank.c` | `../lspecto/lspfbank.c:78-234` | `makefbank(int)` → `xkl_makefbank(XSPECTRO *)`; renamed to avoid a duplicate symbol against `lspfbank.o`; nine config globals, six output arrays and ten statics threaded into the struct; `cbskrt[]` seeding moved to `xkl_spectro_init()`; `fprintf` + `exit(0)` on `NPMAX` overflow → `XKL_ERR_NPMAX_EXCEEDED` + `err_filter`. **Algorithm unchanged** — the literal `cbskrt` seed table is extracted from the original rather than transcribed, and `tests/fbank-equivalence.c` compares both implementations value by value. |
+
+Provenance note: `xklfbank.c` comes from the **`lspecto` tree**, not this one.
+The xkl tree inlined most of `makefbank` into `xklspec.c` and never carried the
+standalone function its three surviving call sites reference.
 
 ## Why this tree and not `lspecto/`
 

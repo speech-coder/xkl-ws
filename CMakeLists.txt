@@ -79,6 +79,20 @@ add_executable(characterize tests/characterize.c)
 target_link_libraries(characterize PRIVATE xkl-core)
 target_compile_options(characterize PRIVATE -std=gnu89 -Wno-unused-result)
 
+# Filter-bank equivalence: the ported xkl_makefbank() against lspecto's
+# makefbank(), same config in, outputs compared value by value. This is the
+# proof that step 1 of docs/port-xklspec.md is behaviour-preserving, and it
+# must keep passing as XSPECTRO grows.
+add_executable(fbank_equivalence
+    tests/fbank-equivalence.c
+    legacy/xkl/xklfbank.c
+    legacy/lspecto/lspfbank.c
+    src/core/xkl_core_config.c
+)
+target_include_directories(fbank_equivalence PRIVATE legacy/xkl)
+target_compile_options(fbank_equivalence PRIVATE -std=gnu89 -Wno-unused-result)
+target_link_libraries(fbank_equivalence PRIVATE m)
+
 # Schema v2 example: one Arrow IPC stream per layer. Opt-in because it needs
 # libarrow-dev, which the service itself does not link yet.
 if(XKL_WS_BUILD_ARROW_EXAMPLE)

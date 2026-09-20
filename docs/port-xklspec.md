@@ -72,21 +72,187 @@ meaningful. Array sizes come from `xspec_util.h`: `NFMAX 257`, `NPMAX 256000`,
 `dfltr[257]`, and the 8-element `hiddenf`/`hiddena`/`ncdmax`/`ncdmin`/
 `ampdmax`/`ampdmin`/`valleyamp`.
 
-## 3. The one unresolved dependency
+## 3. `makefbank` — resolved
 
-`quickspec` calls `makefbank(spectro)` at lines 1405, 1412, 1438 — but there is
-no `makefbank` definition in `xklspec.c`, and the comment at line 26 says
-*"this is a collection of the functions that were in makefbank + quickspec"*.
+*Earlier drafts of this section said `makefbank` was missing and told you to go
+looking in `legacy/xkl/xspec_util.c`. It is not there — verified — and the
+function is not missing. It is already in the tree, in the other one.*
 
-**First task of the port: find it.** Candidates, in order:
+`quickspec` calls `makefbank(spectro)` at lines 1405, 1412 and 1438, and
+`xklspec.c:26` says the file is *"a collection of the functions that were in
+makefbank + quickspec"*. The xkl tree inlined most of `makefbank` into
+`xklspec.c`; the three surviving call sites reference a version that was never
+copied across. But the pre-refactor original is here:
 
-1. `legacy/xkl/xspec_util.c` (4,213 lines, already copied) — most likely.
-2. A K&R-style definition the `^[a-z]` grep missed, e.g.
-   `void makefbank(spectro) XSPECTRO *spectro;`.
-3. `xkl.c`, which also references it.
+```
+legacy/lspecto/lspfbank.c:78    void makefbank(type_of_filters) int type_of_filters;
+legacy/xkl/xklspec.c:1405       makefbank(spectro);        /* XSPECTRO * */
+```
 
-Try: `grep -n 'makefbank' legacy/xkl/xspec_util.c`. Whatever it is, it must be
-X11-checked and added to the port list before anything will link.
+**Same function, two eras**, on four independent pieces of evidence:
+
+| | |
+|---|---|
+| Mode constants | `CRIT_BAND 1`, `SPECTROGRAM 2`, `LPC_SPECT 3` — byte-identical in `lspfbank.c:67-69` and `xklspec.h:22-24` |
+| Call-site comment | `lspspec.c:135` and `xklspec.c:1438` both carry `/* Actually just set nfr[] */`, verbatim |
+| Output arrays | `lspfbank.c:75` declares `nbw[NFMAX]`, `nfr[NFMAX+NFMAX]`, `nstart[NFMAX]`, `ntot[NFMAX]` at file scope |
+| Destination | `XSPECTRO` (`xspec_util.h:165-435`) already carries all four under the same names |
+
+The difference is only how state is passed. `lspecto`'s version reads its
+configuration from globals and writes results into file-scope arrays, with a
+dozen `static` locals tracking what it last computed (`oldsamrat`,
+`oldnsdftmag`, `oldbwspecto`, `current_filters`, `initskrt`, ...). The xkl
+version takes the context struct — which is the refactor this whole port is
+built around.
+
+### What the task actually is
+
+Not archaeology. A mechanical re-signature:
+
+```c
+void makefbank(int type_of_filters)   ->   void xkl_makefbank(XSPECTRO *spectro)
+```
+
+- **Configuration** comes from `spectro->type_spec`, `->sizfft`, `->nchan` and
+  the sample rate, rather than from globals.
+- **Results** go into `spectro->nfr[4096]`, `->nbw[NFMAX]`, `->nstart[NFMAX]`,
+  `->ntot[NFMAX]`, `->lenfltr`. Every one of those fields already exists in
+  `XSPECTRO` with the same name and the same dimension, so this is field
+  assignment, not redesign.
+- **The `static` locals become struct fields too.** They are a memoisation
+  cache — "have the filter parameters changed since last call?" — and are
+  exactly the reentrancy hazard §3 of the implementation doc exists to remove.
+  Threading them into `XSPECTRO` is the fix, and it is the same work Task 15
+  wanted, so it pays down debt rather than adding to it.
+
+### Rename it, or step 5 will not link
+
+§5 step 5 adds the ported sources to `libxkl-core` **alongside** the `lspecto`
+sources rather than replacing them, so both paths can be run against the same
+input and compared. `lspfbank.c` already exports `makefbank`. Two definitions of
+that symbol in one archive is a duplicate-symbol link error.
+
+So the ported function is **`xkl_makefbank`**, and the same caution applies to
+any other name the two trees share — step 4's compile-alone pass is what
+surfaces the full list. Prefix the ported tree, do not rename `lspecto`.
+
+### One documented trap
+
+`xklspec.h:15` carries the comment *"DFT_SPEC is different in makefbank &
+quickspec"*. `DFT_SPEC` is `0` in both trees (`lsp.h:34`, `xklspec.h:17`), so
+the divergence is in *interpretation*, not in the constant. Whatever that
+difference is, it has to be understood before the `DFT_MAG` path is trusted —
+note that `xklspec.c:1398` has the `DFT_MAG` call site **commented out**
+(`/*makefbank(spectro);*/`) while `CRIT_BAND` and `SPECTROGRAM` call it live.
+That asymmetry is probably the difference the comment is warning about.
+
+### 3.1 State classification of `lspfbank.c:78-234`
+
+The whole function body is wrapped in one "have the defining properties
+changed?" guard. If nothing changed it returns immediately and the caller reuses
+the filter bank left in the output arrays from the previous call. That structure
+is what makes the port a matched-pair problem rather than a rename.
+
+**Pile 1 — configuration it reads.** All `extern` from `KLSPEC.C` except the
+parameter. "In struct?" is against `XSPECTRO` as it stands in `xspec_util.h`:
+
+| Symbol | In struct? | Used by |
+|---|---|---|
+| `srate[nwave]` | **absent** | all modes |
+| `nsdftmag` | present | all modes |
+| `noutchan` | **absent** | `LPC_SPECT` / `AVG_SPECT` only |
+| `ffilt1`, `ffilt2` | **absent** | `CRIT_BAND` only |
+| `bw1000`, `bw0` | **absent** | `CRIT_BAND` only |
+| `flinlog` | **absent** | `CRIT_BAND` only |
+| `bwspecto` | **absent** | `SPECTROGRAM` only |
+| `type_of_filters` (param) | → `type_spec` | all modes |
+
+**Eight of the nine have no home in `XSPECTRO` yet**, because the xkl tree never
+carried the function that uses them — `xklspec.c` references `noutchan` as a
+bare global and does not mention `ffilt1`/`ffilt2`/`bw1000`/`bw0`/`bwspecto` at
+all. So §2's struct has to *grow* by eight fields. Appending them does not
+disturb the byte-identical-compilation goal for the other nine functions.
+
+**Pile 2 — results it writes.** Every one already has a home, with the same
+name:
+
+| Symbol | `lspecto` dimension | `XSPECTRO` dimension |
+|---|---|---|
+| `nchan` | `SHORT` | `int` |
+| `nfr[]` | `NFMAX+NFMAX` = 514 | `int nfr[4096]` |
+| `nbw[]` | `NFMAX` = 257 | `short nbw[NFMAX]` |
+| `nstart[]`, `ntot[]` | `NFMAX` | same |
+| `pweight[]` | `NPMAX` = **32000** | `short pweight[NPMAX]`, **NPMAX = 256000** |
+
+**Take the xkl dimensions.** `xspec_util.h:109` states why — *"raised from 32000
+to support larger DFT sizes (up to 4096)"*. The `nfr` widening matters for the
+same reason: the `LPC_SPECT` branch indexes `nfr[i1]` for `i1 < noutchan`, so
+`nfr[514]` is only safe while `noutchan` stays small. `lsp.c:630` pins
+`noutchan = 256`, which is why the overrun is latent in `lspecto` rather than
+live. Independent evidence that the xkl tree is the right one.
+
+**Pile 3 — the `static` memoisation set.** Ten symbols, and this is the real
+work:
+
+```c
+static int oldsamrat, oldnsdftmag, oldbw1000, oldbw0, oldffilt1, oldffilt2;
+static int oldbwspecto, oldflinlog, initskrt;
+static int current_filters;
+```
+
+Nine are cached copies of Pile 1, compared against the live values to decide
+whether to rebuild. `initskrt` is a separate one-shot flag (below).
+
+> **The load-bearing rule: Pile 2 and Pile 3 move together, or neither moves.**
+> The statics assert *"the output arrays currently hold the bank for these
+> parameters."* Thread the statics into `XSPECTRO` while the arrays stay
+> file-scope — or the reverse — and context A's guard says "unchanged" while
+> context B has already overwritten the shared arrays. The result is a silently
+> wrong filter bank, dependent on call order and parameter history, which is
+> about the worst failure mode available here.
+
+**`cbskrt[]` — a `const`-looking table that is destructively initialised.**
+Declared at file scope with 100 literal values, then extended in place on first
+call:
+
+```c
+if (initskrt == 0) { initskrt++;
+    for (np=100; np<SIZCBSKIRT; np++) cbskrt[np] = 0.975 * cbskrt[np-1];
+}
+```
+
+The recurrence reads only `cbskrt[99]`, which the loop never writes, so running
+it twice is idempotent — but two threads running it concurrently can still read
+a half-extended table. `XSPECTRO` **already has `float cbskrt[SIZCBSKIRT]`**, so
+the clean fix is per-context: copy the 100 literals in at construction and run
+the extension there, deleting `initskrt` entirely. 200 floats per context is
+nothing.
+
+*Do not* "optimise" this by precomputing all 200 values as a literal table
+without checking: the decay is float arithmetic and a double-precision
+precomputation can differ in the last ulp, which `capture-baseline.sh` will
+catch as a regression. If you do precompute, verify against the baseline first.
+
+**Two things that must go regardless (§2 layering).**
+
+- `exit(0)` on `NPMAX` overflow (line ~211). `libxkl-core` must not exit — and
+  note it exits **zero**, reporting success to the shell. Becomes a status
+  return. `NPMAX = 256000` makes the path far harder to reach but does not
+  remove it.
+- Four `fprintf(stderr, ...)` calls in that same error path. Become a logging
+  callback.
+
+**One trap for automated refactoring.** There are two identifiers one letter
+apart:
+
+```
+lspfbank.c:52   int sizcbskirt = SIZCBSKIRT;   /* file scope - never read */
+lspfbank.c:83   int ... sizcbskrt;             /* local - all five uses */
+```
+
+`sizcbskirt` (with the `i`) is dead. `sizcbskrt` is the live local that toggles
+between 22 dB and 32 dB skirt truncation per side. Anything that "fixes the
+typo" by unifying them aliases a dead global onto live control flow.
 
 ## 4. Differences to expect versus `lspecto`
 
@@ -106,7 +272,14 @@ interfaces diverged. Two known differences:
 
 ## 5. Suggested sequence
 
-1. **Resolve `makefbank`** (§3). Nothing links until this is done.
+1. ~~**Adapt `makefbank`** (§3)~~ — **done.** `legacy/xkl/xklfbank.c` plus the
+   struct it needs in `legacy/xkl/xklspec_types.h`. Compiles standalone under
+   `-std=gnu89 -Wall -Wextra` with `exp`/`log` the only undefined symbols and
+   **zero mutable globals** (`lspfbank.o` has 18: 10 function-local statics and
+   8 file-scope, exactly the classification in §3.1). `tests/fbank-equivalence.c`
+   compares it against `lspecto`'s `makefbank` across `CRIT_BAND`,
+   `SPECTROGRAM` and `LPC_SPECT` at two sample rates and two DFT sizes —
+   **outputs identical**. Wired into `tests/run-all.sh`.
 2. **Write `xklspec_types.h`** — the 39-field struct (§2).
 3. **Extract the nine functions** verbatim into
    `legacy/xkl/xklspec_analysis.c`, including only the new header.

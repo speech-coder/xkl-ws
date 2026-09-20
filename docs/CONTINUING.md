@@ -26,8 +26,10 @@ no HTTP in the loop: the client reads files, not a service.
 ### 1. Port `xklspec.c`'s analysis  ← recommended next
 
 Fully specified in **[`port-xklspec.md`](port-xklspec.md)**. Sources already
-staged in `legacy/xkl/`. ~1,050 lines, nine functions, zero X11, one unresolved
-dependency (`makefbank`) to find first.
+staged in `legacy/xkl/`. ~1,050 lines, nine functions, zero X11, and **no
+unresolved dependencies** — `makefbank` was thought missing but is
+`legacy/lspecto/lspfbank.c:78` with the pre-refactor signature; the first task
+is adapting it to `xkl_makefbank(XSPECTRO *)`, not finding it (§3).
 
 This is the highest-value work: it makes the golden fixtures achievable, which
 is what turns "reuses the legacy numerics" from a claim into a tested fact.
@@ -76,6 +78,13 @@ Worth not rediscovering:
 - **Most legacy `.wav` files are not RIFF** — they use a native Klatt-lineage
   container. `wavio.c`'s `getWavWaveform()` dispatches all three formats; do not
   assume RIFF from the extension.
+- **`makefbank` is not missing.** It is `lspecto/lspfbank.c:78`, taking an
+  `int` mode and writing to file-scope arrays; `xklspec.c` calls the
+  post-refactor `XSPECTRO *` form. Same function, two eras — the mode constants
+  are byte-identical across both trees and `lspspec.c:135` / `xklspec.c:1438`
+  carry the same `/* Actually just set nfr[] */` comment. `XSPECTRO` already has
+  `nfr`/`nbw`/`nstart`/`ntot`. It is **not** in `xspec_util.c` — checked.
+  Rename the port to `xkl_makefbank` or it collides with `lspfbank.o`.
 - **`lspecto` cannot produce `CRIT_BAND`.** `getspec()` has no branch and
   `sizfft` is a `static` local, so it runs a zero-point FFT — measured 0
   non-zero values across 116,352 rows.
