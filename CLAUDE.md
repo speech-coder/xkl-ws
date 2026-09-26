@@ -1,0 +1,196 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Start here
+
+**Read [`docs/CONTINUING.md`](docs/CONTINUING.md) first.** It is the project's
+running state: what is proven, what is not, the three open threads in priority
+order, and the facts that were expensive to establish. This file covers commands
+and architecture; that one covers *what to work on next and why*.
+
+The design record is [`docs/xkl-ws-implementation.md`](docs/xkl-ws-implementation.md)
+— its "Confirmed" table (C1–C15) holds decisions that are settled. Do not
+relitigate them; supersede them with a new entry if they need to change.
+
+## Commands
+
+Assumes Ubuntu (WSL2) with build dependencies already installed — see
+`CMakeLists.txt` for what is needed and why.
+
+```sh
+cmake -S . -B build && cmake --build build -j    # configure + build
+./tests/run-all.sh                               # the verification gate
+```
+
+`run-all.sh` is what "still works" means here. It builds, then runs two
+complementary layers offline (no running service needed):
+
+| Layer | Question it answers |
+|---|---|
+| `tests/capture-baseline.sh` | *Did anything change?* SHA-256 per (waveform, mode) |
+| `tests/python/` | *Is the output still valid?* Property tests |
+
+A behaviour-preserving change must keep **both** green. A *deliberate* numeric
+change fails the baseline while the properties stay green — review the new
+numbers, then re-record:
+
+```sh
+./tests/capture-baseline.sh capture
+```
+
+Python tests are stdlib `unittest`, so they need no install. Run one file, or
+one test:
+
+```sh
+python3 -m unittest discover -s tests/python -t tests/python -p 'test_formants.py'
+cd tests/python && python3 -m unittest test_golden_caldo_ghiaccio -v
+```
+
+Run the service and its dependencies:
+
+```sh
+./scripts/start-s2-server.sh     # local S3-compatible storage, :9000
+./scripts/start-xkl-ws.sh        # builds first unless SKIP_BUILD=1; listens :3000
+./smoketest/run.sh               # HTTP smoke test (needs both of the above)
+```
+
+`smoketest/requests.http` is the same sequence for interactive use via the VS
+Code REST Client. Stop scripts use `pkill -x` (exact name) deliberately —
+`pkill -f` matches full command lines and can kill the invoking shell.
+
+The Arrow examples are behind a build flag, because the service does not link
+Arrow yet:
+
+```sh
+cmake -S . -B build -DXKL_WS_BUILD_ARROW_EXAMPLE=ON
+cmake --build build --target arrow_v2_writer analyze_to_arrow -j
+./build/analyze_to_arrow <wav> <outdir> [window_ms] [hop_ms]
+```
+
+`tests/audit-globals.sh` reports the reentrancy audit per object file, splitting
+function-local `static` from true file-scope symbols. `run-all.sh` prints it as
+information, not as a pass/fail gate.
+
+## Architecture
+
+Three layers, one binary. **The boundary that matters is that no legacy C is
+compiled into anything that knows about HTTP.**
+
+```
+xkl-ws            Drogon handlers, content negotiation, URI I/O, cache, Arrow emission
+   |
+libxkl-analysis   C++: RAII, typed params, analyzer registry     (not built yet)
+   |
+libxkl-core       original xkl C, minimally modified, pure computation, no I/O
+```
+
+`libxkl-core` must not open files, read argv, print, or exit.
+
+### This service is one tier of two
+
+`xkl-ws` is a **pure function of `(source_uri, analyses[], params, range)`**. It
+has no concept of a project, a version, or a user — those belong to the
+orchestrator (`xkl-workshop`, a separate repository). This is C8, and it is what
+makes "every route is stateless" true rather than aspirational.
+
+```
+UI  ->  xkl-workshop                        ->  xkl-ws
+        owns: identity, versions, corpora,      owns: source.uri -> Arrow
+              annotations, search               no identity of its own
+```
+
+Analysis requests carry an **envelope in the body**, not parameters in the path,
+because one request for formants + F0 + spectrogram must decode and resample
+**once** and share `wave.pcm` across all three. Caching is therefore keyed by
+`ETag: "<content_hash>"`, never by URL. See §4 of the implementation doc for the
+route surface, the planner, and content negotiation.
+
+The existing `GET`/`PUT /v1/waveforms/{id}/state` routes predate that design.
+They were the walking skeleton that proved the S3 path end-to-end; they are
+superseded by `POST /analyze` and should be **removed when it lands, not
+extended**.
+
+### The Arrow schema is a shared contract, not an implementation detail
+
+It lives in [`docs/xkl-arrow-schema.md`](docs/xkl-arrow-schema.md): tall layer
+table, one IPC stream **per layer**, one row per frame, `int64` canonical
+samples, no `hop`, no `t1`, waveform referenced by URL. Consumers include
+`pyarrow`, `arrow-js` and DuckDB with no project-specific code.
+
+`xkl-ws` is **authoritative** where this and the downstream `xkl-workshop`
+disagree about analysis data.
+
+### Two legacy analysis trees, and which one is right
+
+`legacy/lspecto/` and `legacy/xkl/xklspec.c` are parallel implementations of the
+same algorithm lineage. `libxkl-core` currently builds from `lspecto/`, **and
+that is the wrong choice**:
+
+- **`lspecto/` cannot produce the smoothed `CRIT_BAND` spectrum at all** — the
+  representation the Motif application displays and reads its formant peak list
+  from, and therefore the source of every reference reading in
+  `tests/fixtures/golden-motif-xkl.json`. Its `getspec()` has no branch for it
+  and `sizfft` is a `static` local, so the call runs a zero-point FFT: measured
+  0 non-zero values across 116,352 rows.
+- `xkl/xklspec.c` has the branch, takes a context struct rather than 74 mutable
+  globals, keeps window and FFT size independent, and folds rather than
+  truncates oversized windows. Its analysis functions contain no X11 at all.
+
+The port is staged and fully specified in
+[`docs/port-xklspec.md`](docs/port-xklspec.md). **Nothing in `legacy/xkl/` is
+compiled yet.** Provenance for every legacy file is in
+`legacy/*/PROVENANCE.md` — keep it accurate when files move.
+
+`legacy/` is **GPLv2 today** (see `LICENSE`). A relicense to **MIT** has been
+agreed by the legacy project's authors and will land coordinated with the
+simultaneous release of `xkl`, `xkl-ws` and `xkl-workshop` — see
+`xkl-workshop/docs/decisions.md` W20. **Until it actually lands, treat
+`legacy/` as GPLv2.** Note that the relicense does *not* reopen the decision to
+keep the DSP a separate process: licensing was one of three reasons, and the
+other two stand on their own.
+
+## Facts that cost effort to establish
+
+Do not rediscover these:
+
+- **A negative formant frequency marks a *hidden* formant**
+  (`lspformant.c:137`), rendered `*` in the Motif UI. Take `abs()` for the
+  value; the sign records how it was found. ~1.4% of frames.
+- **`f0 = 0` is a real reading** (unvoiced), not a null.
+- **Most legacy `.wav` files are not RIFF** — they use a native Klatt-lineage
+  container. `wavio.c`'s `getWavWaveform()` dispatches all three formats. Do not
+  infer format from the extension.
+- **Window limits are real.** `lsp.c:458` caps the LPC/spectrogram path at 256
+  samples, `:626` caps DFT at 512, because `getspec()` truncates rather than
+  folds for `LPC_SPECT`; exceeding them makes `pcode()` read stale memory.
+- **There is no `lpc()`.** The LPC routine is `pcode()` in `common/spectrum.c`.
+- **`makefbank` is not missing.** It is `lspecto/lspfbank.c:78` with the
+  pre-refactor `int` signature; `xklspec.c` calls the `XSPECTRO *` form. Port it
+  as `xkl_makefbank` or it collides with `lspfbank.o`.
+- **`float32` milliseconds cannot address this corpus.** Past 17.5 minutes two
+  adjacent 16 kHz samples collapse onto the same value. Hence `int64` samples.
+- **Canonical rate is 10 kHz**, matching the legacy system, overridable per
+  request. Not 8 kHz — that value was inherited and no legacy file uses it.
+
+## Reentrancy is the largest open risk
+
+`libxkl-core` is **not reentrant** and must not be called concurrently. The
+legacy code carries mutable file-scope globals and function-local `static`s;
+both are hazards but need different fixes — statics usually become automatic
+variables, globals get threaded into a context struct. `tests/audit-globals.sh`
+measures the current state. This is what M1 exists to resolve, and it is why
+`AnalyzerSpec` carries a `serialized` escape hatch.
+
+## Working notes
+
+- **Run git from Windows PowerShell, not WSL** — mixing them caused problems.
+  Build and run commands go through `wsl -d Ubuntu`.
+- **Editing a shell script through the Windows path clears its executable bit.**
+  `chmod +x` afterwards.
+- `S2_SERVER_ROOT` defaults to `/mnt/d/Officina/data`, an **exFAT removable
+  drive**. `ls -la` on it can throw `Operation not supported` (no POSIX
+  permissions), but plain read/write works. If the drive is unplugged,
+  `s2-server` errors until it is reconnected.
+- The repo is `speech-coder/xkl-ws` (private). `speech-coder/xkl` is the
+  read-only legacy original.
