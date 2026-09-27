@@ -24,7 +24,9 @@ from:
 - `syn/` — the KLSYN93 synthesizer — reference only, deferred
 - `xkl/` — the Motif app's own analysis — **staged, not built**, see below
 
-Licensed GPLv2 (see `LICENSE`), same as the original xkl repository.
+Licensed GPLv2 (see `LICENSE`), same as the original xkl repository. A
+relicense to MIT has been agreed upstream and will land coordinated with the
+release of `xkl`, `xkl-ws` and `xkl-workshop`; until then this is GPLv2.
 
 ### Two analysis implementations, and why
 

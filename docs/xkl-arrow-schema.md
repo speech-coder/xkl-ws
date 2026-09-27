@@ -547,6 +547,28 @@ the `range` field in the request (§4) to compute the visible span, and let
 (0.4 KB/s) to always compute whole-file; that asymmetry is the intended usage
 pattern, not an edge case.
 
+**"Never compute it whole" means never *materialize* it whole — not that the
+API refuses long spectrograms.** Producing a complete whole-file spectrogram is
+a legitimate request; corpus export for training data is the obvious case. The
+path for it is streaming, not inlining: the planner computes one grid-aligned
+chunk, emits it as a RecordBatch, releases it, and repeats, with `output.uri`
+receiving the stream. RSS stays bounded by one chunk (~64 KB) regardless of file
+length, and the output is complete. What is refused is holding 1.4 GB in memory
+or returning it inline — which is what `limits.max_output_bytes` exists to
+catch.
+
+So the same `range` mechanism serves two consumers with different chunk-sizing
+policies:
+
+| | Chunk size driven by | Destination |
+|---|---|---|
+| **Interactive** | the client's visible span at the current zoom | inline, or a short-lived fetch |
+| **Batch export** | fixed ~64 KB rows, walked end to end | `output.uri` → Arrow/Parquet |
+
+Both land on the same absolute grid, so a chunk computed for a viewport and the
+same chunk computed during an export are byte-identical and interchangeable in
+the cache.
+
 ### 1.7 Two conventions worth stating explicitly
 
 **Row-major means frame-contiguous.** All 257 bins for frame 0, then frame 1.
