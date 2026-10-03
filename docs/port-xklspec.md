@@ -40,7 +40,8 @@ Nine functions in `xklspec.c`, **all measured to contain zero X11 references**:
 X11-typed** (`XImage *xim`, `Widget fbw_text`, `Widget draww[4]`,
 `Widget *buttons[6]`, `Widget toplevel[4]/mainw[4]/menu_bar[4]`).
 
-The nine functions above touch **39 fields, none of them X11**:
+The nine functions above touch **35 fields, none of them X11** (this said 39;
+corrected when the struct was built — see the note after the list):
 
 ```
 ampdmax  ampdmin  attenpersamp  denergy  dfltr  dftmag  fltr  foramp  forfreq
@@ -57,13 +58,43 @@ Three that looked like exceptions and are not:
 - `halfwin` at line 1820 is **inside a comment**.
 - `initskrt` (1617) and `cbskrt` are internal to the filter-bank code.
 
+**Correction, measured while writing the struct.** Re-extracting every
+`spectro->` reference from the nine spans with block comments stripped gives
+**35**, not 39. The list above is a *superset* — nothing referenced is missing
+from it, which is the safe direction — but four names do not belong:
+
+| Name | Why not |
+|---|---|
+| `initskrt` | line 1617 is **inside a `/* */` block** spanning 1614-1626, whose own comment reads *"put this in main, just do it once at startup"*. Same class as `halfwin`, caught there and missed here. |
+| `cbskrt` | that same commented block references bare `cbskrt[np]`, not `spectro->cbskrt`. It is in the struct regardless — `xkl_makefbank` needs it. |
+| `wavename` | only at 380, 408, 464, 1765, 2805 — all outside the nine spans (1765 is inside `printfilters`). Dropped from the struct. |
+| `savsizwin` | only at 378, 405, 462, 856, 2720, all outside the spans. **Kept**, because it shares the original declaration line `int sizwin,savsizwin;` and §2's whole point is that declarations stay verbatim. |
+
+Same reasoning keeps `valleyfreq` and `lensavfltr`, which likewise ride on
+shared declaration lines with fields that *are* referenced.
+
+Upstream's intent for `initskrt` — *do it once at startup* — is exactly what
+`xkl_spectro_init()` now does, so the commented-out block and the port agree.
+
 **Recommended approach — no edits to the function bodies at all.** Define a
 numeric-only struct with exactly these fields *under the same name*:
 
 ```c
 /* legacy/xkl/xklspec_types.h */
-typedef struct XSPECTRO { ... 39 fields, original declarations ... } XSPECTRO;
+typedef struct XSPECTRO { ... 35 fields, original declarations ... } XSPECTRO;
 ```
+
+**Status: written.** `legacy/xkl/xklspec_types.h` carries all 35, plus the eight
+filter-bank config fields §3.1 identified as missing, plus the nine memoisation
+fields and `err_filter`. A mechanical check — every `spectro->` reference in the
+nine spans, diffed against the struct's declared fields — reports **nothing
+missing**.
+
+`sizeof(XSPECTRO)` is **598,928 bytes (585 KB)**, 512 KB of which is
+`pweight[NPMAX]`. Allocate it; never put one on the stack. At one context per
+concurrent request this is the figure that decides whether the scratch buffers
+eventually move out of the context — not a problem at M2 concurrency, worth
+re-checking before M6's load test.
 
 Then the extracted functions compile **byte-identical to the original**, which
 keeps the provenance claim honest and makes any future diff against upstream
