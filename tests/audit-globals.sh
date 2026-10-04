@@ -10,7 +10,21 @@
 # Requires compiled .o files. Re-run after moving or rebuilding legacy sources.
 set -uo pipefail
 
-LEGACY_DIR="${LEGACY_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/legacy}"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Prefer the objects CMake actually built. legacy/*/*.o are leftovers from an
+# older Makefile build: they persist, they are not rebuilt, and reading them
+# reports numbers for code that is no longer what compiles. Override
+# LEGACY_DIR to audit a different tree.
+CMAKE_OBJS="$REPO/build/CMakeFiles/xkl-core.dir/legacy"
+if [ -z "${LEGACY_DIR:-}" ] && ls "$CMAKE_OBJS"/*/*.o > /dev/null 2>&1; then
+    LEGACY_DIR="$CMAKE_OBJS"
+fi
+LEGACY_DIR="${LEGACY_DIR:-$REPO/legacy}"
+
+# Objects and sources live in different trees once CMake is in play. The
+# symbol audit needs the former; the header and I/O scans need the latter.
+SRC_DIR="${SRC_DIR:-$REPO/legacy}"
 
 if ! ls "$LEGACY_DIR"/*/*.o > /dev/null 2>&1; then
     echo "No .o files under $LEGACY_DIR - build the legacy sources first." >&2
@@ -31,12 +45,13 @@ echo "total mutable globals across tree: $total_all"
 
 echo
 echo "=== static declarations in headers (one private copy per translation unit) ==="
-grep -nE '^[[:space:]]*static ' "$LEGACY_DIR"/*/*.h 2>/dev/null | sed "s|$LEGACY_DIR/||" || echo "none"
+grep -nE '^[[:space:]]*static ' "$SRC_DIR"/*/*.h 2>/dev/null | sed "s|$SRC_DIR/||" || echo "none"
 
 echo
 echo "=== I/O and exit calls in analysis sources (should reach 0 in libxkl-core) ==="
-for c in "$LEGACY_DIR"/*/*.c; do
-    n=$(grep -cE 'printf|fopen|fprintf|exit\(|scanf' "$c" 2>/dev/null || true)
-    [ "$n" -gt 0 ] && printf '%-30s %s\n' "${c#"$LEGACY_DIR"/}" "$n"
+for c in "$SRC_DIR"/*/*.c; do
+    [ -f "$c" ] || continue
+    n=$(grep -cE 'printf|fopen|fprintf|exit\(|scanf' "$c" 2>/dev/null || echo 0)
+    [ "${n:-0}" -gt 0 ] && printf '%-30s %s\n' "${c#"$SRC_DIR"/}" "$n"
 done
 exit 0
