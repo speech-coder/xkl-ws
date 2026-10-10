@@ -77,11 +77,11 @@ C		J.Makhoul, J.Wolf: BBN Report Number 2304.
 C
 C
 */
-  static int n0,n1,nn,ipsi,itype,nnp1, nnj,nnk;
-  static double dsum,phi00;
-  static float eps;
-  static int i, j, k, n, npdiag, idiag;
-  static int nmk, ind, n0k, n0j;
+  int n0,n1,nn,ipsi,itype,nnp1, nnj,nnk;
+  double dsum,phi00;
+  float eps;
+  int i, j, k, n, npdiag, idiag;
+  int nmk, ind, n0k, n0j;
 
   itype = 2;
 
@@ -218,11 +218,11 @@ C		factor.Once factored the solution follows by recursion
 C		(see Faddeeva: Computational Methods of Linear Algebra).
 C
 */
-  static double dpiv,dsum;
-  static int k, i, l, lend;
-  static int kpiv, ind, j, jy, lanf;
-  static int lind,kstart,np1;
-  static double tol;
+  double dpiv,dsum;
+  int k, i, l, lend;
+  int kpiv, ind, j, jy, lanf;
+  int lind,kstart,np1;
+  double tol;
 
   dsum = 0.0;
 
