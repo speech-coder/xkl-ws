@@ -10,18 +10,24 @@ step 1 (the filter bank) is complete, everything else is still staged only.
 | `xklspec.c` | 3,306 | verbatim | contains the analysis the Motif app actually displays |
 | `xspec_util.h` | ~570 | verbatim | defines `XSPECTRO`, the context struct |
 | `xklspec.h` | ~75 | verbatim | prototypes |
-| `xspec_util.c` | 4,213 | verbatim | dependency closure not yet resolved. **Does not contain `makefbank`** — checked |
+| `xspec_util.c` | 4,213 | verbatim | dependency closure not yet resolved; nothing extracted from it |
 
 ## Local additions — not upstream files
 
 | File | Derived from | Local deltas |
 |---|---|---|
-| `xklspec_types.h` | `xspec_util.h:165-435` | numeric-only `XSPECTRO`: Motif members (`Widget`, `Pixmap`, `Display`) removed; **eight config fields added** that upstream never carried because this tree never held `makefbank` — `samrat`, `noutchan`, `ffilt1`, `ffilt2`, `bw1000`, `bw0`, `flinlog`, `bwspecto`; ten former statics and one `err_filter` appended. Field names, types and dimensions otherwise original. |
-| `xklfbank.c` | `../lspecto/lspfbank.c:78-234` | `makefbank(int)` → `xkl_makefbank(XSPECTRO *)`; renamed to avoid a duplicate symbol against `lspfbank.o`; nine config globals, six output arrays and ten statics threaded into the struct; `cbskrt[]` seeding moved to `xkl_spectro_init()`; `fprintf` + `exit(0)` on `NPMAX` overflow → `XKL_ERR_NPMAX_EXCEEDED` + `err_filter`. **Algorithm unchanged** — the literal `cbskrt` seed table is extracted from the original rather than transcribed, and `tests/fbank-equivalence.c` compares both implementations value by value. |
+| `xklspec_types.h` | `xspec_util.h:165-435` | numeric-only `XSPECTRO`: Motif members (`Widget`, `XImage`, `Dimension`) and display/PostScript/averaging state removed. Carries the 35 fields the analysis functions reference, with original names, types, dimensions and comments, plus `initskrt` (needed only so a commented-out block compiles). Also gathers the constants those bodies need, from `xklspec.h` and `xspec_util.h:59-76`, and forward declarations for the mutually-calling functions. |
+| `xklspec_analysis.c` | `xklspec.c`, nine spans | **verbatim extraction, no body edited.** `dft`, `quickspec`, `makefbank`, `mkwnd`, `mgtodb`, `tilt`, `getform`, `testhidden`, `zap_insig_peak` — 1,026 lines. Adds only includes. A diff against upstream should be empty. |
+| `xkl_cbskrt.h` | `lspfbank.c:52-76` | the filter-skirt table as `static const`. Upstream declared 100 literals and extended the array to 200 in place on first call; the recurrence reads only `cbskrt[99]`, which it never writes, so the table is constant data. **Generated, not transcribed** — emitted at `%#.9g` from the original literals run through the original recurrence, and verified bit-identical to the runtime result for all 200 entries. |
 
-Provenance note: `xklfbank.c` comes from the **`lspecto` tree**, not this one.
-The xkl tree inlined most of `makefbank` into `xklspec.c` and never carried the
-standalone function its three surviving call sites reference.
+`xklfbank.c`, a port of `lspecto/lspfbank.c`'s `makefbank`, existed briefly and
+was **removed**: this tree has its own `makefbank` at `xklspec.c:1609`, which
+extracts verbatim like everything else. See `docs/port-xklspec.md` §3.
+
+Two corrections to `port-xklspec.md` §1's span table, both found by compiling
+rather than reading: `quickspec` ends at **1600**, not 1756 (the remainder of
+that span was `makefbank`), and `spatfilt` is **dead code** inside the block
+comment at 1852–1876.
 
 ## Why this tree and not `lspecto/`
 

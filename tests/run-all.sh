@@ -22,7 +22,7 @@ cd "$REPO" || exit 1
 fail=0
 
 echo "=== build ==="
-targets="xkl-core characterize fbank_equivalence"
+targets="xkl-core characterize xkl_vs_lspecto"
 # The Arrow examples are opt-in; include them only if already configured, so
 # the tests that cover them run instead of skipping.
 if [ -e build/CMakeCache.txt ] && grep -q '^XKL_WS_BUILD_ARROW_EXAMPLE:.*=ON' build/CMakeCache.txt; then
@@ -38,8 +38,16 @@ echo "=== numeric baseline (exact regression) ==="
 ./tests/capture-baseline.sh verify || fail=1
 
 echo
-echo "=== filter-bank equivalence (ported vs lspecto) ==="
-./build/fbank_equivalence | tail -2 || fail=1
+echo "=== tree equivalence (xkl vs lspecto) ==="
+# No pipe here: piping would hide a crash behind tail's exit status, and this
+# harness has already caught one SEGV in lspecto.
+if ! ./build/xkl_vs_lspecto > /tmp/xkl-equiv.$$ 2>&1; then
+    cat /tmp/xkl-equiv.$$
+    fail=1
+else
+    tail -2 /tmp/xkl-equiv.$$
+fi
+rm -f /tmp/xkl-equiv.$$
 
 echo
 echo "=== property tests ==="

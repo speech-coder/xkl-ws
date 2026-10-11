@@ -79,19 +79,23 @@ add_executable(characterize tests/characterize.c)
 target_link_libraries(characterize PRIVATE xkl-core)
 target_compile_options(characterize PRIVATE -std=gnu89 -Wno-unused-result)
 
-# Filter-bank equivalence: the ported xkl_makefbank() against lspecto's
-# makefbank(), same config in, outputs compared value by value. This is the
-# proof that step 1 of docs/port-xklspec.md is behaviour-preserving, and it
-# must keep passing as XSPECTRO grows.
-add_executable(fbank_equivalence
-    tests/fbank-equivalence.c
-    legacy/xkl/xklfbank.c
+# Tree equivalence: the xkl analysis functions against their lspecto
+# counterparts, same inputs in, outputs compared value by value. This is what
+# keeps "the port preserves the legacy numerics" a tested fact rather than a
+# claim, and it must keep passing as XSPECTRO grows.
+add_executable(xkl_vs_lspecto
+    tests/xkl-vs-lspecto.c
+    legacy/xkl/xklspec_analysis.c
     legacy/lspecto/lspfbank.c
+    legacy/lspecto/lspgetf0.c
+    legacy/common/spectrum.c
     src/core/xkl_core_config.c
 )
-target_include_directories(fbank_equivalence PRIVATE legacy/xkl)
-target_compile_options(fbank_equivalence PRIVATE -std=gnu89 -Wno-unused-result)
-target_link_libraries(fbank_equivalence PRIVATE m)
+target_include_directories(xkl_vs_lspecto PRIVATE legacy/xkl legacy/common)
+target_compile_options(xkl_vs_lspecto PRIVATE -std=gnu89 -Wno-unused-result -Wno-comment)
+# lspecto's makefbank keeps its name; the xkl one is renamed by a macro in
+# xklspec_types.h, so both link. The harness #undefs it to reach both.
+target_link_libraries(xkl_vs_lspecto PRIVATE m)
 
 # Schema v2 example: one Arrow IPC stream per layer. Opt-in because it needs
 # libarrow-dev, which the service itself does not link yet.

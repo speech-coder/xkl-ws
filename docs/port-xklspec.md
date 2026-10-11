@@ -18,15 +18,22 @@ Nine functions in `xklspec.c`, **all measured to contain zero X11 references**:
 | function | lines | span | notes |
 |---|---:|---|---|
 | `dft` | 175 | 1206–1381 | |
-| `quickspec` | 374 | 1382–1756 | the dispatcher; has the `CRIT_BAND` branch |
+| `quickspec` | 219 | 1382–**1600** | the dispatcher; has the `CRIT_BAND` branch |
+| `makefbank` | 138 | **1609–1746** | **was hidden inside the old `quickspec` span** — see §3 |
 | `mkwnd` | 62 | 1797–1859 | window construction |
-| `spatfilt` | 26 | 1860–1886 | |
+| ~~`spatfilt`~~ | ~~26~~ | ~~1860–1886~~ | **dead code** — inside the block comment 1852–1876 |
 | `mgtodb` | 50 | 1887–1937 | note the extra `usergainoffset` arg (§4) |
 | `tilt` | 95 | 1938–2033 | |
 | `getform` | 126 | 2034–2160 | |
 | `testhidden` | 95 | 2161–2256 | hidden-formant detection |
 | `zap_insig_peak` | 48 | 2257–2305 | |
-| **total** | **1,051** | | |
+| **total** | **1,026** | | |
+
+Both corrections were found by compiling the extraction, not by reading. The
+`quickspec` span originally read 1382–1756; `}/* end quickspec */` is at 1600,
+and the remainder of that range is `makefbank`. `spatfilt` extracted as `/c:`
+and `c:` markers ending in `}end spatfilt` plus a comment terminator — the
+idiom for code commented out with its inner comments defanged.
 
 **Do not port** (X11/Motif, or I/O): `spectrum_pixmap`, `draw_spectrum`,
 `wave_pixmap`, `printfilters`, `sc_toplabel`, `ps_toplabel`, `printwav`,
@@ -103,81 +110,75 @@ meaningful. Array sizes come from `xspec_util.h`: `NFMAX 257`, `NPMAX 256000`,
 `dfltr[257]`, and the 8-element `hiddenf`/`hiddena`/`ncdmax`/`ncdmin`/
 `ampdmax`/`ampdmin`/`valleyamp`.
 
-## 3. `makefbank` — resolved
+## 3. `makefbank` — it was in this tree all along
 
-*Earlier drafts of this section said `makefbank` was missing and told you to go
-looking in `legacy/xkl/xspec_util.c`. It is not there — verified — and the
-function is not missing. It is already in the tree, in the other one.*
-
-`quickspec` calls `makefbank(spectro)` at lines 1405, 1412 and 1438, and
-`xklspec.c:26` says the file is *"a collection of the functions that were in
-makefbank + quickspec"*. The xkl tree inlined most of `makefbank` into
-`xklspec.c`; the three surviving call sites reference a version that was never
-copied across. But the pre-refactor original is here:
+*Two earlier drafts of this section were wrong. The first said `makefbank` was
+missing and sent the reader to `legacy/xkl/xspec_util.c`. The second said it
+existed only in `lspecto/` with a pre-refactor signature, and specified a port.
+Neither is true.*
 
 ```
-legacy/lspecto/lspfbank.c:78    void makefbank(type_of_filters) int type_of_filters;
-legacy/xkl/xklspec.c:1405       makefbank(spectro);        /* XSPECTRO * */
+legacy/xkl/xklspec.c:1609    void makefbank(XSPECTRO *spectro) {
+legacy/xkl/xklspec.c:1607    /* used to take type_spec as a parameter */
 ```
 
-**Same function, two eras**, on four independent pieces of evidence:
+It is here, it already takes the context struct, and its own comment records
+the refactor. **No port is required** — it extracts verbatim with the other
+eight functions.
 
-| | |
-|---|---|
-| Mode constants | `CRIT_BAND 1`, `SPECTROGRAM 2`, `LPC_SPECT 3` — byte-identical in `lspfbank.c:67-69` and `xklspec.h:22-24` |
-| Call-site comment | `lspspec.c:135` and `xklspec.c:1438` both carry `/* Actually just set nfr[] */`, verbatim |
-| Output arrays | `lspfbank.c:75` declares `nbw[NFMAX]`, `nfr[NFMAX+NFMAX]`, `nstart[NFMAX]`, `ntot[NFMAX]` at file scope |
-| Destination | `XSPECTRO` (`xspec_util.h:165-435`) already carries all four under the same names |
+**Why it was missed, twice.** §1's span table gave `quickspec` 1382–1756.
+`quickspec` actually ends at 1600, so `makefbank` sat *inside* another
+function's declared span and never appeared as a function of its own. A
+`grep -n makefbank | head -20` then truncated exactly at the line before the
+definition, and `xspec_util.c` was checked and (correctly) came back empty,
+which looked like confirmation. Two independent errors pointing the same way.
 
-The difference is only how state is passed. `lspecto`'s version reads its
-configuration from globals and writes results into file-scope arrays, with a
-dozen `static` locals tracking what it last computed (`oldsamrat`,
-`oldnsdftmag`, `oldbwspecto`, `current_filters`, `initskrt`, ...). The xkl
-version takes the context struct — which is the refactor this whole port is
-built around.
+The lesson worth keeping: **the span table was an input, not a measurement.**
+Compiling the extraction found both mistakes in one pass, which is what §5
+step 4 is for — run it earlier rather than treating §1 as settled.
 
-### What the task actually is
+### How this tree's `makefbank` differs from `lspecto`'s
 
-Not archaeology. A mechanical re-signature:
+| | `lspecto/lspfbank.c:78` | `xkl/xklspec.c:1609` |
+|---|---|---|
+| Signature | `void makefbank(int type_of_filters)` | `void makefbank(XSPECTRO *spectro)` |
+| Configuration | nine `extern` globals | `params[F1,F2,B1,B0,BS,FL]` and `spers` |
+| Outputs | six file-scope arrays | the same six as struct fields |
+| Memoisation | ten statics guarding a "have the parameters changed?" block | **none — rebuilds unconditionally** |
+| `LPC_SPECT` bound | `noutchan` | `lenfltr` |
+| `NPMAX` overflow | `printf` + `exit(0)` — success status | `printf` + `exit(1)` |
+| `cbskrt` | file-scope, extended in place on first call | same |
+
+The parameter substitution **is** the refactor: the lspecto globals became
+entries in `params[]`, indexed by the constants at `xspec_util.h:63-72`.
+Dropping the memoisation follows from it — with per-context state there is
+nothing to cache globally, and caching it would have been wrong.
+
+`tests/fbank-equivalence.c` drives both from one set of values and compares
+every output: **79,598 values, identical**, across `CRIT_BAND`, `SPECTROGRAM`
+and `LPC_SPECT` at 10/16 kHz and 128/256 DFT magnitude samples.
+
+### Renaming, and why it is still needed
+
+`lspfbank.o` exports `makefbank`, and §5 step 5 links both trees side by side.
+`xklspec_types.h` therefore carries:
 
 ```c
-void makefbank(int type_of_filters)   ->   void xkl_makefbank(XSPECTRO *spectro)
+#define makefbank xkl_makefbank
 ```
 
-- **Configuration** comes from `spectro->type_spec`, `->sizfft`, `->nchan` and
-  the sample rate, rather than from globals.
-- **Results** go into `spectro->nfr[4096]`, `->nbw[NFMAX]`, `->nstart[NFMAX]`,
-  `->ntot[NFMAX]`, `->lenfltr`. Every one of those fields already exists in
-  `XSPECTRO` with the same name and the same dimension, so this is field
-  assignment, not redesign.
-- **The `static` locals become struct fields too.** They are a memoisation
-  cache — "have the filter parameters changed since last call?" — and are
-  exactly the reentrancy hazard §3 of the implementation doc exists to remove.
-  Threading them into `XSPECTRO` is the fix, and it is the same work Task 15
-  wanted, so it pays down debt rather than adding to it.
-
-### Rename it, or step 5 will not link
-
-§5 step 5 adds the ported sources to `libxkl-core` **alongside** the `lspecto`
-sources rather than replacing them, so both paths can be run against the same
-input and compared. `lspfbank.c` already exports `makefbank`. Two definitions of
-that symbol in one archive is a duplicate-symbol link error.
-
-So the ported function is **`xkl_makefbank`**, and the same caution applies to
-any other name the two trees share — step 4's compile-alone pass is what
-surfaces the full list. Prefix the ported tree, do not rename `lspecto`.
-
-### One documented trap
-
-`xklspec.h:15` carries the comment *"DFT_SPEC is different in makefbank &
-quickspec"*. `DFT_SPEC` is `0` in both trees (`lsp.h:34`, `xklspec.h:17`), so
-the divergence is in *interpretation*, not in the constant. Whatever that
-difference is, it has to be understood before the `DFT_MAG` path is trusted —
-note that `xklspec.c:1398` has the `DFT_MAG` call site **commented out**
-(`/*makefbank(spectro);*/`) while `CRIT_BAND` and `SPECTROGRAM` call it live.
-That asymmetry is probably the difference the comment is warning about.
+which rewrites the definition and all four call sites at once, so **no function
+body is edited**. Anything that needs to reach lspecto's version — the
+equivalence harness does — `#undef`s it.
 
 ### 3.1 State classification of `lspfbank.c:78-234`
+
+> **Scope:** this describes **`lspecto`'s** version. It is retained because it
+> documents what that tree does and why its numbers are trustworthy, and
+> because `lspfbank.c` is still compiled into `libxkl-core` today. It is *not*
+> a description of the port: the xkl version has no memoisation at all, so
+> "Pile 3" and the matched-pair rule below simply do not arise there. See the
+> comparison table in §3.
 
 The whole function body is wrapped in one "have the defining properties
 changed?" guard. If nothing changed it returns immediately and the caller reuses
@@ -301,33 +302,187 @@ interfaces diverged. Two known differences:
   `sizwin > sizfft`. A 25.6 ms window — 410 samples at 16 kHz — works properly
   here and does not in `lspecto`.
 
-## 5. Suggested sequence
+## 5. Sequence
 
-1. ~~**Adapt `makefbank`** (§3)~~ — **done.** `legacy/xkl/xklfbank.c` plus the
-   struct it needs in `legacy/xkl/xklspec_types.h`. Compiles standalone under
-   `-std=gnu89 -Wall -Wextra` with `exp`/`log` the only undefined symbols and
-   **zero mutable globals** (`lspfbank.o` has 18: 10 function-local statics and
-   8 file-scope, exactly the classification in §3.1). `tests/fbank-equivalence.c`
-   compares it against `lspecto`'s `makefbank` across `CRIT_BAND`,
-   `SPECTROGRAM` and `LPC_SPECT` at two sample rates and two DFT sizes —
-   **outputs identical**. Wired into `tests/run-all.sh`.
-2. **Write `xklspec_types.h`** — the 39-field struct (§2).
-3. **Extract the nine functions** verbatim into
-   `legacy/xkl/xklspec_analysis.c`, including only the new header.
-4. **Compile it alone** — `gcc -c -std=gnu89` — and iterate on the undefined
-   symbols until only libc/libm remain, exactly as was done for `lspecto`
-   (see `tests/audit-globals.sh` and the §3 audit in the implementation doc).
-5. **Add to `libxkl-core`** *alongside* the `lspecto` sources, not replacing
-   them, so both paths can be run against the same input and compared.
+Steps 1–4 are **done**. What follows is the record of what they produced.
+
+1. ~~Adapt `makefbank`~~ — **not needed.** This tree has its own at
+   `xklspec.c:1609`, already taking the context struct (§3).
+2. ~~Write `xklspec_types.h`~~ — **done.** 35 fields, original declarations,
+   plus the constants and forward declarations the bodies need.
+   `sizeof(XSPECTRO)` = **598,056 bytes (584 KB)**, 512 KB of it
+   `pweight[NPMAX]`. Allocate it; never stack it.
+3. ~~Extract the nine functions~~ — **done.** `legacy/xkl/xklspec_analysis.c`,
+   1,026 lines, verbatim, no body edited.
+4. ~~Compile it alone~~ — **done.** `gcc -c -std=gnu89`, zero errors. The
+   closure is libc/libm (`cos`, `sin`, `exp`, `log`, `log10`, `printf`, `puts`,
+   `exit`) plus **`pcode`**, the LPC routine in `common/spectrum.c`.
+
+### Step 4a — no I/O, no exit, and reentrant
+
+Done, as a separate diff from the extraction so that "verbatim" stayed a
+checkable claim up to this point.
+
+**Why it is not cosmetic.** `libxkl-core` is not linked into the `xkl-ws`
+binary today — the service links Drogon, yaml-cpp, CURL and OpenSSL, and `nm`
+finds no analysis symbols in it — so `exit()` currently only ends a CLI tool.
+**M2 is the milestone that changes that.** Once the analysis is in the Drogon
+process, `exit()` in a worker thread kills every in-flight request on every
+connection, not just the one with bad input. And `lspecto`'s `exit(0)` does it
+with a *success* status, which a supervisor configured `Restart=on-failure`
+reads as a clean shutdown and does not restart. So this is an M2 prerequisite,
+not tidying.
+
+**The shape.** The C core records what happened; the C++ layer decides how to
+say it. No callback, no varargs, no formatting in C, and nothing shared between
+contexts:
+
+```c
+int status;         /* XKL_OK, or the first XKL_ERR_* encountered */
+int status_detail;  /* the number the diagnostic would have carried */
+int warnings;       /* bitmask of XKL_WARN_*, accumulated over a call */
+```
+
+| Was | Now |
+|---|---|
+| `makefbank`: 4 × `printf` + `exit(1)` on `NPMAX` | `XKL_ERR_NPMAX_EXCEEDED`, detail = filter index, early return |
+| `mkwnd`: `printf` + `exit(1)` on illegal window | `XKL_ERR_WINDOW_SIZE`, detail = `sizwin`, early return |
+| `quickspec`: `printf` on `pcode` `ier != 0` | `XKL_WARN_LPC_SIGNIFICANCE` |
+| `mgtodb`: 4 × `printf` on out-of-range `nsum` | `XKL_WARN_MGTODB_*`; signature gains `int *warnings` |
+
+Errors are fatal to the call and return early; warnings mean the code clamped
+and continued, which is the upstream behaviour preserved.
+
+**Reentrancy, measured.** `xklspec_analysis.o` has **zero mutable globals**:
+
+| Symbol | Was | Now |
+|---|---|---|
+| `dbtable` | `static int` in `mgtodb` | `static const int` — read-only, shareable |
+| `floatwlast` | `static float` in `quickspec` | `XSPECTRO` field |
+| `xfdcoef` | `static float` in `quickspec` | `XSPECTRO` field |
+
+The last two were not merely a data race. `quickspec` carries them between
+calls for first-difference pre-emphasis, so as statics they corrupted results
+across *interleaved* analyses even without a torn read — two concurrent
+requests would each see the other's previous sample.
+
+**`pcode` and `srsolv` are now reentrant too** (Task 12, and required here
+because `quickspec` calls `pcode`). `common/spectrum.c` declared 21 locals in
+`pcode` and 15 in `srsolv` as `static` — f2c output, which marks every Fortran
+local that way regardless of whether it needs to persist. All were made
+automatic. **The numeric baseline is unchanged** — SHA-256 identical for every
+waveform and mode, plus both formant CSVs — which is what proves none of them
+carried state between calls. `common/spectrum.c.o` goes 17 → **0**.
+
+### Step 4b — `getf0`, and the last of the statics
+
+`getf0` (`xklspec.c:3078-3225`) and `comb_filter` (`3229-3304`) were outside
+§1's original spans, so they were missed with `makefbank`. Extracted now,
+because F0 was the one analysis with no xkl-tree implementation — and F0 is in
+nearly every request, so leaving it on `lspecto` would have meant serializing
+the *most common* layer while spectra and formants ran parallel.
+
+Two pieces of shared state came with them, both the same shape as `cbskrt`:
+
+| Symbol | Was | Now |
+|---|---|---|
+| `fpeaks[]` | `static int fpeaks[MAXNPEAKS]` **declared in `xklspec.h`** — one private mutable copy per translation unit, shared between `getf0` and `comb_filter` | a local in `getf0`, passed to `comb_filter` |
+| `f0_hyp[NBINS]` | `static float`, filled on first call behind `if (f0_hyp[0] == 0)` | `static const`, generated from the original recurrence and **verified bit-identical** for all 65 entries |
+
+`fpeaks` is the same disease as `lsp.h`'s 18 header-declared statics (§3 of the
+implementation doc). `f0_hyp` is constant data with a lazy initialiser — the
+identical pattern to `cbskrt`, and the identical fix.
+
+**One deliberate divergence.** `getf0` guarded its bounds with
+`if (samrat > 0) { nmax = ...; }` and an `else` that printed and *fell through*
+to `for (n=1; n<nmax; n++)` with `nmax` **uninitialised**. That is undefined
+behaviour, not behaviour worth preserving; it now returns `0`, which is this
+codebase's own convention for "no f0 reading".
+
+**And it is not theoretical.** The equivalence harness called `lspecto`'s
+`getf0` with `samrat = 0` and it **segfaulted** — the loop walked off
+`dftmag[]` reading whatever `nmax` happened to hold. That case is therefore
+xkl-only in the harness: there is no defined behaviour to compare against. It
+is also a live robustness bug for anything that lets a sample rate reach
+`lspecto` from a request.
+
+### The trees disagree on f0 units, in the source
+
+```c
+lspecto  f0_estimate = (sum_f * 10) / sum_nharm;   /* Ten times f0 */
+xkl      f0_estimate =  sum_f       / sum_nharm;
+```
+
+**`lspecto` reports tenths of a Hz; the xkl tree reports Hz.** Found by the
+equivalence harness on its first run — `lspecto` returned 963, 1474, 2158, 3124
+where xkl returned 96, 147, 215, 312.
+
+This matters beyond tidiness: **the Motif application links the xkl tree**, so
+Hz is the convention every reference reading in
+`tests/fixtures/golden-motif-xkl.json` is expressed in. Any F0 fixture compared
+against `lspecto` output would be off by a factor of ten. It is also one more
+piece of evidence for **C5's reversal**, arrived at independently of the
+`CRIT_BAND` finding and the `NPMAX` finding.
+
+Because each tree divides before the other would multiply, `10 * xkl` is not
+exactly `lspecto` — integer truncation loses up to 9 in the last place — but
+`lspecto / 10 == xkl` holds exactly. `tests/xkl-vs-lspecto.c` asserts that, so
+the known difference stays documented while any *other* divergence still fails.
+
+### Retiring `lspecto` — what is left
+
+The xkl extraction now covers every analysis `libxkl-core` builds from
+`lspecto`:
+
+| `lspecto` | xkl equivalent |
+|---|---|
+| `lspdft.c` | `dft` |
+| `lspfbank.c` | `makefbank` |
+| `lspspec.c` | `quickspec` |
+| `lspformant.c` | `getform`, `testhidden`, `zap_insig_peak` |
+| `lspgetf0.c` | `getf0`, `comb_filter` |
+
+So nothing is functionally blocked. What still holds `lspecto` in the build is
+the **test scaffolding**: `tests/characterize.c` drives `getspec`, `getform`,
+`makefbank`, `dft` and `pcode` from that tree, and the numeric baseline is
+captured through it. Retiring it is therefore §5 steps 6–7 — add the `qs` mode
+to `characterize.c`, re-baseline against the xkl path, confirm the golden
+fixtures — not a change that can be made now.
+
+### Concurrency, concretely
+
+The xkl analysis path is reentrant end to end: `xklspec_analysis.o` (0) plus
+`spectrum.o` (0), and nothing else — the extracted functions reference no
+config globals at all, only `spectro->`. So Drogon may run one analysis per
+worker thread with **one `XSPECTRO` per request**, heap-allocated (585 KB;
+never on the stack), and no lock.
+
+The `lspecto` path is a different matter and still carries ~80 mutable globals.
+It stays single-threaded until retired — but it is now reachable only from the
+test scaffolding, never from an analyzer, so **no analyzer needs `serialized`**.
+
+That flag was kept as a contract for future third-party analyzers. It is not
+needed for that either: third-party analyzers register as **separate web
+services behind the same REST contract**, discovered through `/capabilities`,
+not linked into this process. Nothing in or out of tree requires in-process
+serialization, so `serialized` can be dropped from `AnalyzerSpec` rather than
+carried.
+
+*Audit note:* `tests/audit-globals.sh` was reading stale `legacy/*/*.o` left
+over from an older Makefile build — objects that are never rebuilt, so its
+numbers described code that no longer compiles. It now prefers the objects
+CMake actually built, with `SRC_DIR` kept separate for the header and I/O
+scans. (Its I/O count for `xklspec_analysis.c` is a naive grep and matches only
+commented-out calls; `nm` is the authority, and shows no `printf`, `puts` or
+`exit` among the undefined symbols.)
+
+5. **Add to `libxkl-core`** alongside the `lspecto` sources, not replacing
+   them, so both paths run against the same input. Already true for the
+   equivalence harness; `#define makefbank xkl_makefbank` is what makes the
+   two link together.
 6. **Add a `qs` mode to `tests/characterize.c`** driving `quickspec` with a
-   `type_spec` and window given on the command line.
+   `type_spec` and window from the command line.
 7. **Point the golden test at it.** `tests/python/test_golden_caldo_ghiaccio.py`
-   has three `expectedFailure` cases; the full-peak comparison should start
-   passing. When it does, unittest reports an *unexpected success* — which is
-   the signal that the port is correct.
-8. **Then** decide whether `lspecto` stays. Keeping both is useful while the
-   numbers are being validated; afterwards it is dead weight.
-
 ## 6. What this unblocks
 
 - The golden fixtures become real assertions instead of expected failures — the

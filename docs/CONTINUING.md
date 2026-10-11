@@ -36,12 +36,10 @@ is what turns "reuses the legacy numerics" from a claim into a tested fact.
 
 ### 2. Finish M1's reentrancy work
 
-- **Task 12 — `common/spectrum.c`'s 17 function-local statics.** Needed
-  regardless of which tree wins, since both call `pcode()`. All 17 are
-  function-local statics inside `pcode()`/`srsolv()` with f2c-style names
-  (`dpiv`, `dsum`, `idiag`, `kpiv`, plus loop counters held `static`); the fix
-  is to make them automatic, and the work is *verifying* none carries state
-  between calls.
+- ~~**Task 12 — `common/spectrum.c`'s function-local statics.**~~ **Done.**
+  21 in `pcode()` and 15 in `srsolv()`, all f2c artifacts, all made automatic.
+  Verified by the numeric baseline being **unchanged** — that is what proves
+  none carried state between calls. `spectrum.c.o` goes 17 → 0.
 - **Task 15 — thread `lspecto`'s 14 config globals into an `XklCtx`.**
   **Do not start this.** It becomes unnecessary if thread 1 proceeds, because
   `xklspec.c` already takes a context pointer.
@@ -75,16 +73,27 @@ Worth not rediscovering:
   (`lspformant.c:137`), rendered `*` in the Motif UI. Take `abs()` for the
   value; the sign records how it was found. ~1.4% of frames.
 - **`f0 = 0` is a real reading** (unvoiced), not a null.
+- **`lspecto`'s `getf0` segfaults on `samrat <= 0`** — `nmax` is assigned only
+  inside `if (samrat > 0)`, and the else branch prints and falls through to a
+  loop bounded by it. The xkl port returns 0 instead.
+- **The two trees report f0 in different units.** `lspecto/lspgetf0.c` computes
+  `(sum_f * 10) / sum_nharm` — its own comment says *"Ten times f0"* — while
+  `xkl/xklspec.c` computes `sum_f / sum_nharm`. **lspecto is tenths of a Hz;
+  xkl is Hz.** The Motif app links the xkl tree, so Hz is what every golden
+  fixture reading is in. `lspecto / 10 == xkl` holds exactly.
 - **Most legacy `.wav` files are not RIFF** — they use a native Klatt-lineage
   container. `wavio.c`'s `getWavWaveform()` dispatches all three formats; do not
   assume RIFF from the extension.
-- **`makefbank` is not missing.** It is `lspecto/lspfbank.c:78`, taking an
-  `int` mode and writing to file-scope arrays; `xklspec.c` calls the
-  post-refactor `XSPECTRO *` form. Same function, two eras — the mode constants
-  are byte-identical across both trees and `lspspec.c:135` / `xklspec.c:1438`
-  carry the same `/* Actually just set nfr[] */` comment. `XSPECTRO` already has
-  `nfr`/`nbw`/`nstart`/`ntot`. It is **not** in `xspec_util.c` — checked.
-  Rename the port to `xkl_makefbank` or it collides with `lspfbank.o`.
+- **`makefbank` is at `xkl/xklspec.c:1609`**, already taking `XSPECTRO *`. It
+  was twice believed absent because `port-xklspec.md` §1 gave `quickspec` the
+  span 1382–1756 while it actually ends at 1600 — so `makefbank` sat inside
+  another function's declared span. It still has to be renamed
+  (`#define makefbank xkl_makefbank`) or it collides with `lspfbank.o`.
+- **`spatfilt` is dead code.** `xklspec.c` lines 1852–1876 are one block
+  comment; the inner comments were rewritten to `c:` so they would not close
+  it. Not compiled upstream either.
+- **§1's span table was an input, not a measurement.** Compiling the extraction
+  found both errors above in a single pass. Do that before trusting spans.
 - **`lspecto` cannot produce `CRIT_BAND`.** `getspec()` has no branch and
   `sizfft` is a `static` local, so it runs a zero-point FFT — measured 0
   non-zero values across 116,352 rows.

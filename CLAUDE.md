@@ -165,9 +165,12 @@ Do not rediscover these:
   samples, `:626` caps DFT at 512, because `getspec()` truncates rather than
   folds for `LPC_SPECT`; exceeding them makes `pcode()` read stale memory.
 - **There is no `lpc()`.** The LPC routine is `pcode()` in `common/spectrum.c`.
-- **`makefbank` is not missing.** It is `lspecto/lspfbank.c:78` with the
-  pre-refactor `int` signature; `xklspec.c` calls the `XSPECTRO *` form. Port it
-  as `xkl_makefbank` or it collides with `lspfbank.o`.
+- **`makefbank` lives at `xkl/xklspec.c:1609`**, already taking `XSPECTRO *`.
+  It must be renamed (`#define makefbank xkl_makefbank`) or it collides with
+  `lspfbank.o`, which is still compiled into `libxkl-core`.
+- **`spatfilt` (`xklspec.c:1860`) is dead code** — inside the block comment
+  1852–1876, with its inner comments rewritten to `c:` so they would not close
+  it early.
 - **`float32` milliseconds cannot address this corpus.** Past 17.5 minutes two
   adjacent 16 kHz samples collapse onto the same value. Hence `int64` samples.
 - **Canonical rate is 10 kHz**, matching the legacy system, overridable per
@@ -175,12 +178,24 @@ Do not rediscover these:
 
 ## Reentrancy is the largest open risk
 
-`libxkl-core` is **not reentrant** and must not be called concurrently. The
-legacy code carries mutable file-scope globals and function-local `static`s;
-both are hazards but need different fixes — statics usually become automatic
-variables, globals get threaded into a context struct. `tests/audit-globals.sh`
-measures the current state. This is what M1 exists to resolve, and it is why
-`AnalyzerSpec` carries a `serialized` escape hatch.
+**The xkl path is reentrant; the `lspecto` path is not.**
+
+`legacy/xkl/xklspec_analysis.o` and `common/spectrum.o` both measure **zero
+mutable globals**, and the extracted functions read no config globals — only
+`spectro->`. So that path is safe to run concurrently: one `XSPECTRO` per
+request, heap-allocated (585 KB, never on the stack), no lock.
+
+The `lspecto` sources still carry ~80 mutable globals across `lspdft`,
+`lspfbank`, `lspformant`, `lspgetf0` and `lspspec`, and must not be called
+concurrently until retired. `AnalyzerSpec`'s `serialized` flag exists for that.
+
+`libxkl-core` must also never print or exit — under Drogon, `exit()` in a
+worker thread kills every in-flight request, and `lspecto`'s `exit(0)` does it
+with a success status a supervisor reads as a clean shutdown. The xkl path
+reports through `spectro->status` / `status_detail` / `warnings` instead.
+
+`tests/audit-globals.sh` measures all of this. It reads the objects CMake
+built, not the stale `legacy/*/*.o` from an older Makefile build.
 
 ## Working notes
 
