@@ -1,0 +1,15 @@
+# Line endings are pinned to LF in the working tree, regardless of any
+# client's core.autocrlf. Git for Windows defaults that to true, and this
+# checkout is compiled and run from WSL: a shell script with CRLF fails under
+# bash with `$'\r': command not found`, and the scripts here are the build and
+# test entry points. Same family of problem as the exec-bit note in
+# docs/CONTINUING.md.
+* text=auto eol=lf
+
+# Entry points, stated explicitly because they are the ones that break loudly.
+*.sh text eol=lf
+
+# Legacy reference artifacts. Never translate: normalising them would rewrite
+# bytes nobody has any reason to touch.
+*.wav binary
+*.ps  -text
