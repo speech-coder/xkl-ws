@@ -176,9 +176,17 @@ float  spers;                             /* samples per second
     while the trees are compared. Renaming through a macro rewrites the
     definition and all four call sites at once, so no function body is
     edited. */
-#define makefbank xkl_makefbank
-#define getf0 xkl_getf0
-#define comb_filter xkl_comb_filter
+#define makefbank      xkl_makefbank
+#define getf0          xkl_getf0
+#define comb_filter    xkl_comb_filter
+#define dft            xkl_dft
+#define quickspec      xkl_quickspec
+#define mkwnd          xkl_mkwnd
+#define mgtodb         xkl_mgtodb
+#define tilt           xkl_tilt
+#define getform        xkl_getform
+#define testhidden     xkl_testhidden
+#define zap_insig_peak xkl_zap_insig_peak
 
 void makefbank(XSPECTRO *spectro);
 

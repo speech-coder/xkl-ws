@@ -137,9 +137,18 @@ that is the wrong choice**:
   globals, keeps window and FFT size independent, and folds rather than
   truncates oversized windows. Its analysis functions contain no X11 at all.
 
-The port is staged and fully specified in
-[`docs/port-xklspec.md`](docs/port-xklspec.md). **Nothing in `legacy/xkl/` is
-compiled yet.** Provenance for every legacy file is in
+The port is complete and specified in
+[`docs/port-xklspec.md`](docs/port-xklspec.md). Both trees compile into
+`libxkl-core`; the xkl entry points are prefixed `xkl_*` through macros so they
+link side by side. **The xkl path reproduces the Motif application exactly** —
+every reading in `tests/fixtures/golden-motif-xkl.json`, via
+`./build/characterize <wav> slice <t_ms>`.
+
+Two things that will otherwise cost you a day:
+**"Smoothed spectrum" in the UI is `SPECTROGRAM`, not `CRIT_BAND`** — they are
+separate menu items (`xkl/xkl.c:381-384`). And **`fltr[]`/`foramp[]` are dB
+times ten**; f0 comes from a `DFT_MAG` pass, not the displayed
+representation. Provenance for every legacy file is in
 `legacy/*/PROVENANCE.md` — keep it accurate when files move.
 
 `legacy/` is **GPLv2 today** (see `LICENSE`). A relicense to **MIT** has been

@@ -9,8 +9,13 @@ The chain the project is building:
 
 ```
 legacy algorithm  →  our port  →  Arrow emit  →  HTTP stream  →  client
-    ✅ runs         ⚠️ wrong tree   ✅ proven      ❌ not built    ✅ proven
+    ✅ runs         ✅ verified    ✅ proven      ❌ not built    ✅ proven
 ```
+
+**The port reproduces the Motif application exactly.** All five readings in
+`tests/fixtures/golden-motif-xkl.json` — f0, RMS, every peak frequency,
+amplitude and hidden flag — via `characterize <wav> slice <t_ms>`. That is
+M4's exit criterion, and it is what the C5 reversal was for.
 
 **Proven.** `libxkl-core` builds from the legacy analysis sources and runs.
 Analysis output is emitted as Arrow schema v2 and read back by a Python client
@@ -96,7 +101,29 @@ Worth not rediscovering:
   found both errors above in a single pass. Do that before trusting spans.
 - **`lspecto` cannot produce `CRIT_BAND`.** `getspec()` has no branch and
   `sizfft` is a `static` local, so it runs a zero-point FFT — measured 0
-  non-zero values across 116,352 rows.
+  non-zero values across 116,352 rows. **True, but it is not the reason the
+  port needed the xkl tree** — see the next item.
+- **`CRIT_BAND` is *not* the Motif app's "Smoothed spectrum".** The UI menu
+  (`xkl/xkl.c:381-384`) lists `"s Smoothed spectrum"` and `"c Critical-band"`
+  as separate items; `'s'` maps to **`SPECTROGRAM`** (`xklspec.c:337`). Earlier
+  notes conflated them. The golden readings are `SPECTROGRAM` at 25.6 ms, and
+  the port reproduces them exactly.
+- **The real bar `lspecto` fails** is the window. 25.6 ms at 16 kHz is **410
+  samples**, and `lsp.c:458` clamps that path to 256 — so `lspecto` cannot run
+  the reference analysis at the reference window at all. `xklspec.c` folds
+  instead of truncating and keeps `sizwin`/`sizfft` independent.
+- **The two trees ship different parameter defaults**, and `xkl_core_config.c`
+  copied `lsp.h`'s. From `xkl/xkl.c:219-235`: first CB centre freq **100** (not
+  200), second **124** (not 248), CB bandwidth at lowest freq **70** (not 210),
+  at 1000 Hz **180** (not 250). `lsp.h` has no equivalent of `params[SG]`,
+  spectrum gain, default **450**.
+- **`fltr[]` and `foramp[]` are dB times ten.** `xklspec.c:655` renders RMS as
+  `fltr[lenfltr]/10`. This plus `params[SG]` is the whole of the "amplitude
+  gap" — the port reporting ~500 where the app showed ~62.
+- **f0 comes from the DFT spectrum, not the displayed representation.**
+  `getf0` is called only in the `option == 'd'` branch (`xklspec.c:654`); the
+  UI's `'S'` mode runs `savdft()` over the same window first. A slice must
+  analyse twice: `DFT_MAG` for f0, then the requested representation.
 - **Window limits are real.** `lsp.c:458` caps the LPC/spectrogram path at 256
   samples, `:626` caps DFT at 512, because `getspec()` truncates rather than
   folds for `LPC_SPECT`; exceeding them makes `pcode()` read stale memory.

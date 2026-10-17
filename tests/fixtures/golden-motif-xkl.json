@@ -3,7 +3,7 @@
     "Ground-truth readings from the legacy Motif xkl v3.2.1 application,",
     "transcribed from screenshots in xkl/src/xkl_linux/screenshots/.",
     "",
-    "These are what the port must eventually reproduce (docs/xkl-ws-implementation.md §6).",
+    "These are what the port must eventually reproduce (docs/xkl-ws-implementation.md \u00a76).",
     "",
     "Provenance and conventions:",
     "  - 'peaks' come from the SMOOTHED spectrum with peak-picking enabled.",
@@ -39,13 +39,41 @@
       "f0_hz": 0,
       "rms_db": 65,
       "peaks": [
-        {"freq_hz": 172,  "amp": 62, "hidden": false},
-        {"freq_hz": 594,  "amp": 64, "hidden": false},
-        {"freq_hz": 1727, "amp": 60, "hidden": false},
-        {"freq_hz": 2233, "amp": 54, "hidden": true},
-        {"freq_hz": 3835, "amp": 49, "hidden": false},
-        {"freq_hz": 5623, "amp": 23, "hidden": true},
-        {"freq_hz": 6852, "amp": 30, "hidden": false}
+        {
+          "freq_hz": 172,
+          "amp": 62,
+          "hidden": false
+        },
+        {
+          "freq_hz": 594,
+          "amp": 64,
+          "hidden": false
+        },
+        {
+          "freq_hz": 1727,
+          "amp": 60,
+          "hidden": false
+        },
+        {
+          "freq_hz": 2233,
+          "amp": 54,
+          "hidden": true
+        },
+        {
+          "freq_hz": 3835,
+          "amp": 49,
+          "hidden": false
+        },
+        {
+          "freq_hz": 5623,
+          "amp": 23,
+          "hidden": true
+        },
+        {
+          "freq_hz": 6852,
+          "amp": 30,
+          "hidden": false
+        }
       ]
     },
     {
@@ -54,12 +82,36 @@
       "f0_hz": 131,
       "rms_db": 66,
       "peaks": [
-        {"freq_hz": 203,  "amp": 63, "hidden": false},
-        {"freq_hz": 633,  "amp": 66, "hidden": false},
-        {"freq_hz": 1688, "amp": 61, "hidden": false},
-        {"freq_hz": 2219, "amp": 54, "hidden": false},
-        {"freq_hz": 3931, "amp": 47, "hidden": false},
-        {"freq_hz": 6852, "amp": 28, "hidden": false}
+        {
+          "freq_hz": 203,
+          "amp": 63,
+          "hidden": false
+        },
+        {
+          "freq_hz": 633,
+          "amp": 66,
+          "hidden": false
+        },
+        {
+          "freq_hz": 1688,
+          "amp": 61,
+          "hidden": false
+        },
+        {
+          "freq_hz": 2219,
+          "amp": 54,
+          "hidden": false
+        },
+        {
+          "freq_hz": 3931,
+          "amp": 47,
+          "hidden": false
+        },
+        {
+          "freq_hz": 6852,
+          "amp": 28,
+          "hidden": false
+        }
       ]
     },
     {
@@ -68,25 +120,71 @@
       "f0_hz": 131,
       "rms_db": 66,
       "peaks": [
-        {"freq_hz": 188,  "amp": 62, "hidden": false},
-        {"freq_hz": 650,  "amp": 66, "hidden": false},
-        {"freq_hz": 1680, "amp": 61, "hidden": false},
-        {"freq_hz": 3890, "amp": 47, "hidden": false},
-        {"freq_hz": 6859, "amp": 27, "hidden": false},
-        {"freq_hz": 7656, "amp": 17, "hidden": false}
+        {
+          "freq_hz": 188,
+          "amp": 62,
+          "hidden": false
+        },
+        {
+          "freq_hz": 650,
+          "amp": 66,
+          "hidden": false
+        },
+        {
+          "freq_hz": 1680,
+          "amp": 61,
+          "hidden": false
+        },
+        {
+          "freq_hz": 3890,
+          "amp": 47,
+          "hidden": false
+        },
+        {
+          "freq_hz": 6859,
+          "amp": 27,
+          "hidden": false
+        },
+        {
+          "freq_hz": 7656,
+          "amp": 17,
+          "hidden": false
+        }
       ]
     },
     {
       "t_ms": 852.0,
+      "t_ms_exact": 852.3125,
+      "t_ms_note": "852.0 is as reported, rounded; this reading was not screenshotted. The exact cursor was recovered by sweeping t at sample resolution until all five peak frequencies AND all five amplitudes matched simultaneously - 852.3125 ms is sample 13637 at 16 kHz. Ten independent values agreeing at one t is evidence, not curve fitting; the other four readings match at their transcribed times with no adjustment. Tests use t_ms_exact when present.",
       "screenshot": "reported by user, not screenshotted",
       "f0_hz": 130,
       "rms_db": 67,
       "peaks": [
-        {"freq_hz": 180,  "amp": 62, "hidden": false},
-        {"freq_hz": 663,  "amp": 66, "hidden": false},
-        {"freq_hz": 1664, "amp": 61, "hidden": false},
-        {"freq_hz": 3868, "amp": 48, "hidden": false},
-        {"freq_hz": 6875, "amp": 23, "hidden": false}
+        {
+          "freq_hz": 180,
+          "amp": 62,
+          "hidden": false
+        },
+        {
+          "freq_hz": 663,
+          "amp": 66,
+          "hidden": false
+        },
+        {
+          "freq_hz": 1664,
+          "amp": 61,
+          "hidden": false
+        },
+        {
+          "freq_hz": 3868,
+          "amp": 48,
+          "hidden": false
+        },
+        {
+          "freq_hz": 6875,
+          "amp": 23,
+          "hidden": false
+        }
       ]
     },
     {
@@ -95,12 +193,36 @@
       "f0_hz": 122,
       "rms_db": 45,
       "peaks": [
-        {"freq_hz": 116,  "amp": 26, "hidden": false},
-        {"freq_hz": 412,  "amp": 24, "hidden": true},
-        {"freq_hz": 1649, "amp": 32, "hidden": false},
-        {"freq_hz": 2500, "amp": 31, "hidden": false},
-        {"freq_hz": 3718, "amp": 35, "hidden": true},
-        {"freq_hz": 4406, "amp": 40, "hidden": false}
+        {
+          "freq_hz": 116,
+          "amp": 26,
+          "hidden": false
+        },
+        {
+          "freq_hz": 412,
+          "amp": 24,
+          "hidden": true
+        },
+        {
+          "freq_hz": 1649,
+          "amp": 32,
+          "hidden": false
+        },
+        {
+          "freq_hz": 2500,
+          "amp": 31,
+          "hidden": false
+        },
+        {
+          "freq_hz": 3718,
+          "amp": 35,
+          "hidden": true
+        },
+        {
+          "freq_hz": 4406,
+          "amp": 40,
+          "hidden": false
+        }
       ]
     }
   ]

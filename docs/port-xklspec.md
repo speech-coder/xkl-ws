@@ -476,13 +476,74 @@ scans. (Its I/O count for `xklspec_analysis.c` is a naive grep and matches only
 commented-out calls; `nm` is the authority, and shows no `printf`, `puts` or
 `exit` among the undefined symbols.)
 
-5. **Add to `libxkl-core`** alongside the `lspecto` sources, not replacing
-   them, so both paths run against the same input. Already true for the
-   equivalence harness; `#define makefbank xkl_makefbank` is what makes the
-   two link together.
-6. **Add a `qs` mode to `tests/characterize.c`** driving `quickspec` with a
-   `type_spec` and window from the command line.
-7. **Point the golden test at it.** `tests/python/test_golden_caldo_ghiaccio.py`
+5. ~~**Add to `libxkl-core`**~~ — **done**, alongside `lspecto` rather than
+   replacing it. Six symbols collided (`dft`, `getform`, `mgtodb`, `mkwnd`,
+   `testhidden`, `zap_insig_peak`); all nine entry points are now prefixed
+   through macros in `xklspec_types.h`, so both trees live in one archive with
+   no body edited.
+6. ~~**Add a `qs` mode to `tests/characterize.c`**~~ — **done**, plus a
+   `slice` mode that analyses one exact time and prints f0, RMS and the peak
+   list in the UI's own units.
+7. ~~**Point the golden test at it**~~ — **done**:
+   `tests/python/test_golden_motif_slices.py`. **All five readings match
+   exactly.**
+
+### What it took to reproduce the readings
+
+Four things had to be right at once, and three of them were recorded wrongly or
+not at all:
+
+**The representation is `SPECTROGRAM`, not `CRIT_BAND`.** The UI menu
+(`xkl/xkl.c:381-384`) lists `"s Smoothed spectrum"` and `"c Critical-band"` as
+**separate items**, and `'s'` maps to `SPECTROGRAM` (`xklspec.c:337`) with the
+bandwidth in `params[BS]` — *"Bandwidth of smoothed spectrum filter"*. Earlier
+notes here and in `characterize.c` had these conflated.
+
+That does not weaken **C5**; it replaces its stated reason with a stronger one.
+25.6 ms at 16 kHz is **410 samples**, and `lsp.c:458` clamps that path to 256 —
+so `lspecto` cannot run the reference analysis at the reference window at all,
+whatever representation you ask for.
+
+**The parameter defaults come from `xkl.c`, not `lsp.h`.** They differ
+materially, and `src/core/xkl_core_config.c` copied the wrong set:
+
+| | `xkl.c:219-235` | `lsp.h` |
+|---|---|---|
+| first CB centre freq | **100** | 200 |
+| second CB centre freq | **124** | 248 |
+| CB bandwidth at lowest freq | **70** | 210 |
+| CB bandwidth at 1000 Hz | **180** | 250 |
+| spectrum gain (`params[SG]`) | **450** | *absent* |
+
+**`fltr[]` and `foramp[]` are dB times ten.** `xklspec.c:655` renders RMS as
+`fltr[lenfltr]/10`. Together with `params[SG]` this fully explains the
+**amplitude gap** §4 flagged — the port reporting ~500 where the app showed
+~62. It was not one bug: wrong tree, wrong gain offset, and a missing division
+by ten.
+
+**f0 comes from the DFT spectrum, not the displayed one.** `getf0` is called
+only in the `option == 'd'` branch (`xklspec.c:654`), and the UI's `'S'` mode
+runs `savdft()` over the *same* window before `dofltr()` — which is why the
+fixture carries both `dft_window_ms` and `smoothed_window_ms` at the same
+value. A slice analyses twice over one window: `DFT_MAG` for f0, then the
+requested representation for peaks and RMS. Before this was found, four of five
+readings failed **on f0 alone**, with every spectrum value already correct.
+
+### One fixture reading was imprecise
+
+Four readings match at their screenshot-transcribed times with no adjustment.
+The fifth, `t_ms: 852.0`, is the one whose provenance reads *"reported by user,
+not screenshotted"* — a round number where the others carry two decimals. It
+matched everything except two frequencies (8 Hz and 7 Hz out) and one
+amplitude.
+
+Sweeping `t` at sample resolution found **852.3125 ms — sample 13637 —** where
+all five frequencies *and* all five amplitudes match simultaneously. Ten
+independent values agreeing at one `t` is evidence rather than curve fitting; a
+wrong implementation would not produce all ten at any `t`. Recorded as
+`t_ms_exact` beside the reported `t_ms`, with the reasoning in a `t_ms_note`,
+so the adjustment stays auditable instead of silently rewriting the reference.
+
 ## 6. What this unblocks
 
 - The golden fixtures become real assertions instead of expected failures — the

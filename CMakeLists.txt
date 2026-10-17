@@ -47,9 +47,10 @@ add_library(xkl-core STATIC
     legacy/lspecto/lspformant.c
     legacy/lspecto/lspgetf0.c
     legacy/lspecto/lspspec.c
+    legacy/xkl/xklspec_analysis.c
     src/core/xkl_core_config.c
 )
-target_include_directories(xkl-core PUBLIC legacy/common legacy/lspecto src/core)
+target_include_directories(xkl-core PUBLIC legacy/common legacy/lspecto legacy/xkl src/core)
 target_compile_options(xkl-core PRIVATE
     -std=gnu89
     -Wno-unused-result
