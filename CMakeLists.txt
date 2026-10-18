@@ -38,19 +38,27 @@ find_package(OpenSSL REQUIRED)
 #
 # NOT YET REENTRANT - see xkl_core_config.c. Do not call concurrently.
 # ---------------------------------------------------------------------------
+# The library ships the xkl analysis path ONLY. lspecto is gone from it: the
+# golden test (tests/python/test_golden_motif_slices.py) showed the xkl path
+# reproduces the Motif application exactly, which is what had been pinning
+# lspecto into the build.
+#
+# What that removes: ~80 mutable globals across lspdft/lspfbank/lspformant/
+# lspgetf0/lspspec, and with them the need for any analyzer to be serialized.
+# What remains is reentrant - measured zero mutable globals in both
+# xklspec_analysis.o and spectrum.o - so Drogon may run one XSPECTRO per
+# request with no lock.
+#
+# lspecto has NOT been deleted from legacy/. It stays as reference material and
+# is still compiled into the two test targets below, which is where comparing
+# the trees belongs.
 add_library(xkl-core STATIC
     legacy/common/spectrum.c
     legacy/common/wavio.c
     legacy/common/wavdata.c
-    legacy/lspecto/lspdft.c
-    legacy/lspecto/lspfbank.c
-    legacy/lspecto/lspformant.c
-    legacy/lspecto/lspgetf0.c
-    legacy/lspecto/lspspec.c
     legacy/xkl/xklspec_analysis.c
-    src/core/xkl_core_config.c
 )
-target_include_directories(xkl-core PUBLIC legacy/common legacy/lspecto legacy/xkl src/core)
+target_include_directories(xkl-core PUBLIC legacy/common legacy/xkl)
 target_compile_options(xkl-core PRIVATE
     -std=gnu89
     -Wno-unused-result
@@ -76,27 +84,49 @@ target_link_libraries(xkl-ws PRIVATE
 
 # Characterization harness: captures raw legacy analysis output so the global
 # refactor can be shown to change nothing. See tests/characterize.c.
+# ---------------------------------------------------------------------------
+# lspecto, as reference material rather than shipped code.
+#
+# NOT part of libxkl-core and never linked into the service. It exists so the
+# two trees can be run against the same input and compared - which is what
+# keeps "the port preserves the legacy numerics" a tested fact. It carries ~80
+# mutable globals and is not reentrant; nothing that links it may be threaded.
+#
+# Keeping it available also means the existing numeric baseline stays valid:
+# lspecto's output does not change just because the library stopped shipping
+# it, so removing lspecto is not a numeric change and needs no re-capture.
+# ---------------------------------------------------------------------------
+add_library(xkl-lspecto-reference STATIC
+    legacy/lspecto/lspdft.c
+    legacy/lspecto/lspfbank.c
+    legacy/lspecto/lspformant.c
+    legacy/lspecto/lspgetf0.c
+    legacy/lspecto/lspspec.c
+    src/core/xkl_core_config.c
+)
+target_include_directories(xkl-lspecto-reference PUBLIC legacy/lspecto legacy/common src/core)
+target_compile_options(xkl-lspecto-reference PRIVATE
+    -std=gnu89 -Wno-unused-result -Wno-stringop-overflow)
+# lspecto's getspec() calls pcode(), which lives in common/spectrum.c - shared
+# by both trees and shipped in xkl-core. So the reference tree depends on the
+# library rather than duplicating it; linking both gives one copy of common/.
+target_link_libraries(xkl-lspecto-reference PUBLIC xkl-core m)
+
+# characterize drives BOTH trees - that is its job.
 add_executable(characterize tests/characterize.c)
-target_link_libraries(characterize PRIVATE xkl-core)
+target_link_libraries(characterize PRIVATE xkl-core xkl-lspecto-reference)
 target_compile_options(characterize PRIVATE -std=gnu89 -Wno-unused-result)
 
 # Tree equivalence: the xkl analysis functions against their lspecto
 # counterparts, same inputs in, outputs compared value by value. This is what
 # keeps "the port preserves the legacy numerics" a tested fact rather than a
 # claim, and it must keep passing as XSPECTRO grows.
-add_executable(xkl_vs_lspecto
-    tests/xkl-vs-lspecto.c
-    legacy/xkl/xklspec_analysis.c
-    legacy/lspecto/lspfbank.c
-    legacy/lspecto/lspgetf0.c
-    legacy/common/spectrum.c
-    src/core/xkl_core_config.c
-)
-target_include_directories(xkl_vs_lspecto PRIVATE legacy/xkl legacy/common)
+add_executable(xkl_vs_lspecto tests/xkl-vs-lspecto.c)
+
 target_compile_options(xkl_vs_lspecto PRIVATE -std=gnu89 -Wno-unused-result -Wno-comment)
 # lspecto's makefbank keeps its name; the xkl one is renamed by a macro in
 # xklspec_types.h, so both link. The harness #undefs it to reach both.
-target_link_libraries(xkl_vs_lspecto PRIVATE m)
+target_link_libraries(xkl_vs_lspecto PRIVATE xkl-core xkl-lspecto-reference)
 
 # Schema v2 example: one Arrow IPC stream per layer. Opt-in because it needs
 # libarrow-dev, which the service itself does not link yet.
@@ -107,7 +137,7 @@ if(XKL_WS_BUILD_ARROW_EXAMPLE)
 
     # End-to-end: real analysis from libxkl-core, emitted as schema v2.
     add_executable(analyze_to_arrow examples/analyze_to_arrow.cpp)
-    target_link_libraries(analyze_to_arrow PRIVATE xkl-core Arrow::arrow_shared)
+    target_link_libraries(analyze_to_arrow PRIVATE xkl-core xkl-lspecto-reference Arrow::arrow_shared)
 endif()
 
 if(XKL_WS_BUILD_S3_SMOKETEST)

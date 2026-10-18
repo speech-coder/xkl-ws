@@ -31,17 +31,49 @@ if ! ls "$LEGACY_DIR"/*/*.o > /dev/null 2>&1; then
     exit 1
 fi
 
-printf '%-30s %8s %10s %11s\n' OBJECT TOTAL fn-static file-scope
-total_all=0
-for o in "$LEGACY_DIR"/*/*.o; do
-    syms=$(nm --defined-only "$o" 2>/dev/null | grep -E ' [BbDdCc] ' | awk '{print $3}')
-    total=$(printf '%s' "$syms" | grep -c . || true)
-    fnstatic=$(printf '%s' "$syms" | grep -cE '\.[0-9]+$' || true)
-    printf '%-30s %8s %10s %11s\n' "${o#"$LEGACY_DIR"/}" "$total" "$fnstatic" "$((total - fnstatic))"
-    total_all=$((total_all + total))
-done
-echo
-echo "total mutable globals across tree: $total_all"
+# Audit the ARCHIVES, not a directory of object files. CMake does not delete
+# objects for sources removed from a target, so globbing the build tree reports
+# code that is no longer linked - it showed lspecto's 80 globals for a build
+# that had already dropped it. `ar t` is authoritative about what ships.
+# Audit the ARCHIVES, not a directory of object files. CMake does not delete
+# objects for sources removed from a target, so globbing the build tree reports
+# code that is no longer linked - it showed lspecto's 80 globals for a build
+# that had already dropped it.
+#
+# `nm` on an archive prints one "member.o:" header per object, so parse that.
+# (An earlier version piped `ar p` into `nm -`; nm does not read stdin, it
+# failed silently, and every count came back 0 - a green audit that measured
+# nothing.)
+audit_archive() {
+    lib="$1"; label="$2"
+    if [ ! -f "$lib" ]; then printf '%s: not built\n' "$label"; return; fi
+    printf '\n%s\n' "$label"
+    # Seed every archive member at zero so objects with no mutable globals
+    # still appear - a table showing only offenders looks like a broken table.
+    { ar t "$lib" 2>/dev/null | sed 's/$/:/'; nm --defined-only "$lib" 2>/dev/null; } | awk '
+        /^[^ ].*:$/         { obj = substr($0, 1, length($0)-1)
+                              if (!(obj in n)) n[obj] = 0
+                              next }
+        $2 ~ /^[BbDdCc]$/   { n[obj]++; total++
+                              if ($3 ~ /\.[0-9]+$/) f[obj]++ }
+        END {
+            printf "  %-28s %8s %10s %11s\n", "OBJECT", "TOTAL", "fn-static", "file-scope"
+            for (o in n) printf "  %-28s %8d %10d %11d\n", o, n[o], f[o], n[o] - f[o]
+            printf "  %-28s %8d\n", "TOTAL", total + 0
+        }' | sort -k2 -r | sort -sk1,1
+    printf '%s\n' ""
+}
+
+audit_archive "$REPO/build/libxkl-core.a" \
+    "SHIPPED   libxkl-core  -  must stay at 0: Drogon runs these concurrently"
+audit_archive "$REPO/build/libxkl-lspecto-reference.a" \
+    "REFERENCE lspecto  -  never linked into the service, not reentrant"
+
+total_all=$(nm --defined-only "$REPO/build/libxkl-core.a" 2>/dev/null \
+            | grep -cE ' [BbDdCc] ' || true)
+total_all=${total_all:-0}
+
+echo "mutable globals in the SHIPPED library: ${total_all:-0}"
 
 echo
 echo "=== static declarations in headers (one private copy per translation unit) ==="

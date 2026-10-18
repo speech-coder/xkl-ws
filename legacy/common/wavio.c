@@ -803,7 +803,7 @@ int writeWav(FILE *fp, short *data, int numSamples, int swap)
 
 unsigned char linear2ulaw(int sample)
 {
-  static int exp_lut[256] = {0,0,1,1,2,2,2,2,3,3,3,3,3,3,3,3,
+  static const int exp_lut[256] = {0,0,1,1,2,2,2,2,3,3,3,3,3,3,3,3,
                              4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,
                              5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,
                              5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,
@@ -862,7 +862,7 @@ unsigned char linear2ulaw(int sample)
 
 int ulaw2linear(unsigned char ulawbyte)
 {
-  static int exp_lut[8] = { 0, 132, 396, 924, 1980, 4092, 8316, 16764 };
+  static const int exp_lut[8] = { 0, 132, 396, 924, 1980, 4092, 8316, 16764 };
   int sign, exponent, mantissa, sample;
   
   ulawbyte = ~ulawbyte;
