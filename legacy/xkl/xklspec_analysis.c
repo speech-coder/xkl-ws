@@ -259,7 +259,36 @@ int quickspec(XSPECTRO *spectro, short iwave[])
 	   (spectro->type_spec == SPECTO_NO_DFT)) {
     spectro->lenfltr = spectro->sizfft / 2;
     makefbank(spectro);
+    spectro->lenfltr = spectro->nchan;   /* PORT FIX - see below */
   }/*SPECTROGRAM or SPECTO_NO_DFT*/
+/*
+ *  PORT FIX, and the only edit to a function body in this file.
+ *
+ *  Upstream resets lenfltr to nchan after makefbank for CRIT_BAND (four lines
+ *  above) but not for SPECTROGRAM, leaving it at sizfft/2. The summing loop
+ *  further down runs `for (nch = 0; nch < lenfltr; nch++)` and indexes
+ *  nstart[NFMAX] and ntot[NFMAX], NFMAX being 257 - so SPECTROGRAM reads out
+ *  of bounds whenever sizfft/2 > 257.
+ *
+ *  Consequences, measured:
+ *    sizfft <= 512   in bounds. Every rate the golden fixtures use.
+ *    sizfft = 1024   reads past nstart[] into adjacent struct fields and
+ *                    returns SILENTLY WRONG numbers - no crash.
+ *    sizfft = 2048   reads far enough past to segfault (ASan: 0 bytes after
+ *                    the 598,080-byte allocation).
+ *
+ *  This is why xkl.c's specParams caps the DFT size at 512. That cap is not
+ *  stale, as an earlier note in this repository claimed - it is load-bearing,
+ *  and 512 is exactly the largest value that keeps the loop in bounds. The
+ *  author knew something was unfinished: line 272 above still reads
+ *  "need to think about different sized ffts".
+ *
+ *  The fix is a NO-OP at every sizfft <= 512. makefbank's SPECTROGRAM branch
+ *  breaks when fcenter >= nsdftmag, so nchan == min(NFMAX, sizfft/2), which
+ *  equals sizfft/2 exactly while sizfft/2 <= 257. The golden fixtures are
+ *  therefore unaffected, and this only changes behaviour where the code was
+ *  already reading out of bounds.
+ */
 
   /*    Make Hamming window  */
   /*does a new window need to be calculated*/

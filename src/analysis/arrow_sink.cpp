@@ -1,0 +1,129 @@
+#include "arrow_sink.h"
+
+#include <arrow/api.h>
+#include <arrow/io/api.h>
+#include <arrow/ipc/api.h>
+
+#include <vector>
+
+namespace xkl::analysis {
+
+struct ArrowLayerSink::Impl {
+    std::string dir;
+    SourceInfo  source;
+    LayerSpec   spec;
+    std::string error;
+    std::int64_t frames = 0;
+
+    arrow::Int64Builder t0;
+    std::vector<std::shared_ptr<arrow::Int32Builder>> value_cols;
+
+    void Fail(const arrow::Status& s, const std::string& what) {
+        if (error.empty()) error = what + ": " + s.ToString();
+    }
+};
+
+ArrowLayerSink::ArrowLayerSink(std::string dir, SourceInfo source)
+    : impl_(new Impl) {
+    impl_->dir = std::move(dir);
+    impl_->source = std::move(source);
+}
+
+ArrowLayerSink::~ArrowLayerSink() = default;
+
+const std::string& ArrowLayerSink::error() const { return impl_->error; }
+std::int64_t ArrowLayerSink::frames_written() const { return impl_->frames; }
+
+void ArrowLayerSink::BeginLayer(const LayerSpec& spec) {
+    impl_->spec = spec;
+    impl_->frames = 0;
+    impl_->t0.Reset();
+    impl_->value_cols.clear();
+    for (int d = 0; d < spec.dim; ++d)
+        impl_->value_cols.push_back(std::make_shared<arrow::Int32Builder>());
+}
+
+void ArrowLayerSink::EmitFrame(std::int64_t t0_samples,
+                               const std::int32_t* values, int dim) {
+    if (!impl_->error.empty()) return;
+    if (dim != impl_->spec.dim) {
+        impl_->error = "frame dim " + std::to_string(dim) +
+                       " does not match layer dim " +
+                       std::to_string(impl_->spec.dim);
+        return;
+    }
+    arrow::Status s = impl_->t0.Append(t0_samples);
+    if (!s.ok()) { impl_->Fail(s, "append t0"); return; }
+    for (int d = 0; d < dim; ++d) {
+        s = impl_->value_cols[d]->Append(values[d]);
+        if (!s.ok()) { impl_->Fail(s, "append value"); return; }
+    }
+    ++impl_->frames;
+}
+
+void ArrowLayerSink::EndLayer() {
+    if (!impl_->error.empty()) return;
+
+    std::vector<std::shared_ptr<arrow::Field>>  fields;
+    std::vector<std::shared_ptr<arrow::Array>>  arrays;
+
+    // t0 first: it is the one column every layer has, and the one a consumer
+    // range-scans on.
+    std::shared_ptr<arrow::Array> t0_arr;
+    arrow::Status s = impl_->t0.Finish(&t0_arr);
+    if (!s.ok()) { impl_->Fail(s, "finish t0"); return; }
+    fields.push_back(arrow::field("t0", arrow::int64(), /*nullable=*/false));
+    arrays.push_back(t0_arr);
+
+    for (int d = 0; d < impl_->spec.dim; ++d) {
+        std::shared_ptr<arrow::Array> a;
+        s = impl_->value_cols[d]->Finish(&a);
+        if (!s.ok()) { impl_->Fail(s, "finish value"); return; }
+        const std::string name =
+            impl_->spec.dim == 1 ? "value" : "value_" + std::to_string(d);
+        fields.push_back(arrow::field(name, arrow::int32(), false));
+        arrays.push_back(a);
+    }
+
+    // Schema metadata, names exactly as xkl-arrow-schema.md V2.1 defines them.
+    const SourceInfo& src = impl_->source;
+    auto md = arrow::key_value_metadata(
+        {"xkl.format.version",
+         "xkl.source.uri", "xkl.source.sha256", "xkl.source.capture_rate",
+         "xkl.source.container",
+         "xkl.pcm.sample_rate", "xkl.pcm.encoding", "xkl.pcm.duration_samples",
+         "xkl.pcm.sha256", "xkl.resampler",
+         "xkl.layer.id", "xkl.layer.type", "xkl.layer.dim",
+         "xkl.layer.hop_samples", "xkl.layer.window_samples"},
+        {"2",
+         src.source_uri, src.source_sha256,
+         std::to_string(src.capture_rate_hz), src.container,
+         std::to_string(src.pcm_sample_rate), src.pcm_encoding,
+         std::to_string(src.pcm_duration_samples), src.pcm_sha256,
+         src.resampler,
+         impl_->spec.layer_id, impl_->spec.type,
+         std::to_string(impl_->spec.dim),
+         std::to_string(impl_->spec.hop_samples),
+         std::to_string(impl_->spec.window_samples)});
+
+    auto schema = arrow::schema(fields, md);
+    auto batch  = arrow::RecordBatch::Make(schema, impl_->frames, arrays);
+
+    const std::string path = impl_->dir + "/" + impl_->spec.layer_id + ".arrow";
+    auto outr = arrow::io::FileOutputStream::Open(path);
+    if (!outr.ok()) { impl_->Fail(outr.status(), "open " + path); return; }
+    auto out = *outr;
+
+    auto wr = arrow::ipc::MakeStreamWriter(out, schema);
+    if (!wr.ok()) { impl_->Fail(wr.status(), "make writer"); return; }
+    auto writer = *wr;
+
+    s = writer->WriteRecordBatch(*batch);
+    if (!s.ok()) { impl_->Fail(s, "write batch"); return; }
+    s = writer->Close();
+    if (!s.ok()) { impl_->Fail(s, "close writer"); return; }
+    s = out->Close();
+    if (!s.ok()) { impl_->Fail(s, "close file"); return; }
+}
+
+}  // namespace xkl::analysis

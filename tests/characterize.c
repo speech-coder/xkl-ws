@@ -94,19 +94,46 @@ static void set_default_params(XSPECTRO *sp)
  *     require sizwin <= sizfft
  *     quickspec(spectro, &iwave[cursor - sizwin/2])
  */
+/*
+ * The DFT size must cover the window, and the window is set in milliseconds
+ * against the file's own rate - so sizfft has to scale with the sample rate,
+ * not sit at a constant.
+ *
+ * 25.6 ms is 256 samples at 10 kHz, 410 at 16 kHz, and 1129 at 44.1 kHz, so
+ * a fixed DFT size cannot serve all three.
+ *
+ * xkl.c's specParams caps SD at 512. An earlier version of this comment called
+ * that cap stale, on the grounds that xspec_util.h:109 raised NPMAX "to
+ * support larger DFT sizes (up to 4096)" and xklspec.c's RCS log carries
+ * "2002-06-13 tiede: support 4096 point FFT". THAT WAS WRONG. The cap is
+ * load-bearing: above sizfft 512 the SPECTROGRAM path in quickspec read
+ * nstart[NFMAX] out of bounds - see the PORT FIX note in
+ * legacy/xkl/xklspec_analysis.c. 512 is exactly the largest value that kept it
+ * in bounds, which is presumably why it is the cap.
+ *
+ * With that fixed and NFMAX raised, 4096 is the real ceiling, and it is
+ * structural: hamm[4096], nfr[4096], and dftmag[8448] sized for "2*sizfft
+ * (max 2*4096=8192, inclusive)".
+ */
+static int next_pow2_at_least(int n) {
+    int v = 256;                 /* the smallest the legacy paths ever use */
+    while (v < n && v < 4096) v <<= 1;
+    return v;
+}
+
 static int qs_setup(XSPECTRO *sp, int type, int sizwin, float rate)
 {
     set_default_params(sp);
     sp->spers     = rate;
     sp->sizwin    = sizwin;
-    sp->sizfft    = sp->params[SD];
+    sp->sizfft    = next_pow2_at_least(sizwin);
     sp->type_spec = type;
     sp->nsdftmag  = sp->sizfft / 2;
     if (sp->sizwin > sp->sizfft) {
         fprintf(stderr,
-                "window %d samples exceeds DFT size %d; the application "
-                "refuses this combination (xklspec.c:439)\n",
-                sp->sizwin, sp->sizfft);
+                "window %d samples exceeds the 4096-point DFT ceiling "
+                "(%.1f ms at %.0f Hz); shorten the window or lower the rate\n",
+                sp->sizwin, sp->sizwin * 1000.0 / rate, (double) rate);
         return 0;
     }
     return 1;

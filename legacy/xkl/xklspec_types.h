@@ -21,7 +21,20 @@
 /* Dimensions, from xspec_util.h:109-111. NPMAX was raised from lspecto's
    32000 "to support larger DFT sizes (up to 4096)". */
 #define NPMAX       256000
-#define NFMAX       257
+/*  NFMAX bounds the filter bank. Upstream is 257, which is enough for the
+    rates the legacy system used and not for 44.1 kHz.
+    
+    For SPECTROGRAM each channel is one DFT bin (makefbank sets fcenter =
+    nchan), so the band covered is NFMAX * (rate/2) / nsdftmag:
+    
+        10 kHz, sizfft  256:  128 bins -> 5 kHz    = full Nyquist
+        16 kHz, sizfft  512:  256 bins -> 8 kHz    = full Nyquist
+        44.1 kHz, sizfft 2048: 257 bins -> 5.5 kHz = the bottom quarter
+    
+    Raising it is a no-op below 16 kHz - makefbank breaks on
+    `fcenter >= nsdftmag` long before the bound - and is what lets a 44.1 kHz
+    spectrogram cover its own signal. 2049 carries sizfft up to 4096.  */
+#define NFMAX       2049
 #define SIZCBSKIRT  200
 #define MAX_INDEX   7
 

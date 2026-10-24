@@ -124,6 +124,23 @@ Worth not rediscovering:
   `getf0` is called only in the `option == 'd'` branch (`xklspec.c:654`); the
   UI's `'S'` mode runs `savdft()` over the same window first. A slice must
   analyse twice: `DFT_MAG` for f0, then the requested representation.
+- **`quickspec` read out of bounds above `sizfft` 512, and still does
+  upstream.** It resets `lenfltr` to `nchan` after `makefbank` for `CRIT_BAND`
+  but not for `SPECTROGRAM`, leaving it at `sizfft/2` while the summing loop
+  indexes `nstart[NFMAX]`. At `sizfft` 1024 that returns **silently wrong
+  numbers**; at 2048 it segfaults. Fixed in `xklspec_analysis.c` (the only body
+  edit in that file) and it is a **no-op at or below 512**, so the golden
+  fixtures are unaffected. `xkl.c`'s 512 cap on the DFT size is therefore
+  **load-bearing, not stale** - 512 is the largest value that stayed in bounds.
+- **`NFMAX` bounds the filter bank, and 257 is a 10-16 kHz number.** For
+  `SPECTROGRAM` each channel is one DFT bin, so coverage is
+  `NFMAX * (rate/2) / nsdftmag`: full Nyquist at 10 and 16 kHz, but only the
+  lowest ~5.5 kHz at 44.1 kHz. Raised to 2049, which is a no-op below 16 kHz
+  because `makefbank` breaks on `fcenter >= nsdftmag` first.
+- **`sizfft` must scale with the sample rate.** It is the window in
+  milliseconds resolved against the file's own rate, so a constant cannot
+  serve 10, 16 and 44.1 kHz. `characterize` picks the next power of two at
+  least as large as the window.
 - **Window limits are real.** `lsp.c:458` caps the LPC/spectrogram path at 256
   samples, `:626` caps DFT at 512, because `getspec()` truncates rather than
   folds for `LPC_SPECT`; exceeding them makes `pcode()` read stale memory.
@@ -146,6 +163,15 @@ change fails the baseline only — review the new numbers, then
 
 The Arrow examples need `-DXKL_WS_BUILD_ARROW_EXAMPLE=ON`; their tests skip
 cleanly without it.
+
+## Set aside, with a plan
+
+**[`synthesis-alignment.md`](synthesis-alignment.md)** — label a recording by
+synthesising a labelled reference from its known text and warping it on with
+DTW. Not scheduled. Written down because the key finding is easy to lose:
+`legacy/syn/` is KLSYN88/93 *parameters to waveform only*, with no text front
+end, and the plan turns on DTW absorbing duration error so no front end is
+needed.
 
 ## Working notes
 

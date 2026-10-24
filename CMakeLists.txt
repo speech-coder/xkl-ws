@@ -112,6 +112,38 @@ target_compile_options(xkl-lspecto-reference PRIVATE
 # library rather than duplicating it; linking both gives one copy of common/.
 target_link_libraries(xkl-lspecto-reference PUBLIC xkl-core m)
 
+# ---------------------------------------------------------------------------
+# xkl-io: decoding and, later, URI I/O. C++ over the legacy C, so that the
+# service never handles a raw malloc or a NULL-plus-stderr error convention.
+# ---------------------------------------------------------------------------
+add_library(xkl-io STATIC src/io/audio_decode.cpp src/io/digest.cpp)
+target_include_directories(xkl-io PUBLIC src/io)
+target_link_libraries(xkl-io PUBLIC xkl-core OpenSSL::Crypto)
+
+# Lets tests/python exercise every container format without linking C++.
+add_executable(decode_probe tools/decode_probe.cpp)
+target_link_libraries(decode_probe PRIVATE xkl-io)
+
+# ---------------------------------------------------------------------------
+# xkl-analysis: analyzers and the Arrow sink. The only layer that knows the
+# wire format; analyzers below it emit frames and never see Arrow (section 2).
+#
+# This is where Arrow stops being an opt-in example dependency and becomes a
+# build requirement for the service - libarrow-dev, an apt package (C12).
+# ---------------------------------------------------------------------------
+find_package(Arrow REQUIRED)
+add_library(xkl-analysis STATIC
+    src/analysis/arrow_sink.cpp
+    src/analysis/csv_sink.cpp
+    src/analysis/analyzers/energy.cpp
+)
+target_include_directories(xkl-analysis PUBLIC src/analysis src/analysis/analyzers)
+target_link_libraries(xkl-analysis PUBLIC Arrow::arrow_shared)
+
+# Decode + analyse + emit: the M2 chain end to end, minus HTTP.
+add_executable(analyze_probe tools/analyze_probe.cpp)
+target_link_libraries(analyze_probe PRIVATE xkl-analysis xkl-io)
+
 # characterize drives BOTH trees - that is its job.
 add_executable(characterize tests/characterize.c)
 target_link_libraries(characterize PRIVATE xkl-core xkl-lspecto-reference)
