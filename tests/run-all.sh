@@ -22,7 +22,7 @@ cd "$REPO" || exit 1
 fail=0
 
 echo "=== build ==="
-targets="xkl-core characterize xkl_vs_lspecto decode_probe analyze_probe"
+targets="xkl-core characterize xkl_vs_lspecto decode_probe analyze_probe resample_probe"
 # The Arrow examples are opt-in; include them only if already configured, so
 # the tests that cover them run instead of skipping.
 if [ -e build/CMakeCache.txt ] && grep -q '^XKL_WS_BUILD_ARROW_EXAMPLE:.*=ON' build/CMakeCache.txt; then

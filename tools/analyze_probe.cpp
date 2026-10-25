@@ -1,7 +1,9 @@
 // Decode a waveform, run the energy analyzer, write Arrow. The M2 chain
 // end to end, minus HTTP.
 //
-//   ./analyze_probe <wavfile> <outdir> [window_ms] [hop_ms]
+//   ./analyze_probe <wavfile> <outdir> [window_ms] [hop_ms] [resample_to_hz]
+//
+// Per C16 the default is the source's native rate; resample_to is explicit.
 //
 // Prints the manifest to stdout as CSV. The layer goes to
 // <outdir>/energy.rms.v1.arrow.
@@ -14,6 +16,7 @@
 #include "arrow_sink.h"
 #include "csv_sink.h"
 #include "audio_decode.h"
+#include "resample.h"
 #include "digest.h"
 
 int main(int argc, char** argv) {
@@ -28,10 +31,20 @@ int main(int argc, char** argv) {
     xkl::analysis::EnergyParams p;
     if (argc > 3) p.window_ms = std::atof(argv[3]);
     if (argc > 4) p.hop_ms    = std::atof(argv[4]);
+    const int resample_to = (argc > 5) ? std::atoi(argv[5]) : 0;
 
     const xkl::io::DecodeResult d = xkl::io::DecodeFile(path);
     if (!d.ok) {
         std::fprintf(stderr, "decode failed: %s\n", d.error.c_str());
+        return 1;
+    }
+
+    // C16: native unless asked otherwise.
+    const int target = (resample_to > 0) ? resample_to : d.sample_rate_hz;
+    const xkl::io::ResampleResult rs = xkl::io::Resample(
+        d.samples.data(), d.frames, d.sample_rate_hz, target);
+    if (!rs.ok) {
+        std::fprintf(stderr, "resample failed: %s\n", rs.error.c_str());
         return 1;
     }
 
@@ -43,15 +56,15 @@ int main(int argc, char** argv) {
     // No resampling yet: the canonical rate is the source rate, and the
     // resampler field says so rather than being left empty. When the versioned
     // resampler lands this becomes e.g. "soxr/0.1.3/VHQ" (V2.1).
-    src.pcm_sample_rate      = d.sample_rate_hz;
-    src.pcm_duration_samples = d.frames;
+    src.pcm_sample_rate      = rs.rate_hz;
+    src.pcm_duration_samples = static_cast<std::int64_t>(rs.samples.size());
     // Digest the canonical PCM as analysed, not the container: it is the
     // signal a consumer needs to prove it has (V2.1). With resampler "none"
     // these differ only by the header, but once a resampler is in the chain
     // the PCM digest is the only thing that pins what was analysed.
     src.pcm_sha256 = xkl::io::Sha256Bytes(
-        d.samples.data(), d.samples.size() * sizeof(std::int16_t));
-    src.resampler            = "none";
+        rs.samples.data(), rs.samples.size() * sizeof(std::int16_t));
+    src.resampler            = rs.resampler;
 
     // Both encodings from ONE analyzer run, so a mismatch can only be the
     // encoding and never a difference between two runs.
@@ -61,8 +74,9 @@ int main(int argc, char** argv) {
     tee.Add(&sink);
     tee.Add(&csv);
 
-    xkl::analysis::RunEnergy(d.samples.data(), d.frames, d.sample_rate_hz,
-                             p, tee);
+    xkl::analysis::RunEnergy(rs.samples.data(),
+                             static_cast<std::int64_t>(rs.samples.size()),
+                             rs.rate_hz, p, tee);
 
     if (!csv.error().empty()) {
         std::fprintf(stderr, "csv sink failed: %s\n", csv.error().c_str());

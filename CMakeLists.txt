@@ -116,13 +116,23 @@ target_link_libraries(xkl-lspecto-reference PUBLIC xkl-core m)
 # xkl-io: decoding and, later, URI I/O. C++ over the legacy C, so that the
 # service never handles a raw malloc or a NULL-plus-stderr error convention.
 # ---------------------------------------------------------------------------
-add_library(xkl-io STATIC src/io/audio_decode.cpp src/io/digest.cpp)
+find_library(SOXR_LIB soxr REQUIRED)
+add_library(xkl-io STATIC
+    src/io/audio_decode.cpp
+    src/io/digest.cpp
+    src/io/resample.cpp
+)
 target_include_directories(xkl-io PUBLIC src/io)
-target_link_libraries(xkl-io PUBLIC xkl-core OpenSSL::Crypto)
+target_link_libraries(xkl-io PUBLIC xkl-core OpenSSL::Crypto ${SOXR_LIB})
 
 # Lets tests/python exercise every container format without linking C++.
 add_executable(decode_probe tools/decode_probe.cpp)
 target_link_libraries(decode_probe PRIVATE xkl-io)
+
+# Raw PCM in and out, so the resampler can be tested with nothing else in the
+# path - a failure cannot be a decode problem in disguise.
+add_executable(resample_probe tools/resample_probe.cpp)
+target_link_libraries(resample_probe PRIVATE xkl-io)
 
 # ---------------------------------------------------------------------------
 # xkl-analysis: analyzers and the Arrow sink. The only layer that knows the

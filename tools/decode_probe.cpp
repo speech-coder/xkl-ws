@@ -4,7 +4,7 @@
 // container format without linking C++ - the same pattern characterize uses.
 //
 //   ./decode_probe <wavfile> [<wavfile> ...]
-//   ./decode_probe --pcm <out.raw> <wavfile>
+//   ./decode_probe --pcm <out.raw> <wavfile> [target_rate_hz]
 //
 // --pcm writes the decoded samples as raw int16 little-endian, so a test can
 // read them with numpy and compute an independent answer. Python cannot decode
@@ -17,6 +17,7 @@
 #include <string>
 
 #include "audio_decode.h"
+#include "resample.h"
 
 int main(int argc, char** argv) {
     if (argc < 2) {
@@ -27,8 +28,9 @@ int main(int argc, char** argv) {
     }
 
     if (std::string(argv[1]) == "--pcm") {
-        if (argc != 4) {
-            std::fprintf(stderr, "usage: %s --pcm <out.raw> <wavfile>\n", argv[0]);
+        if (argc != 4 && argc != 5) {
+            std::fprintf(stderr,
+                "usage: %s --pcm <out.raw> <wavfile> [target_rate_hz]\n", argv[0]);
             return 2;
         }
         const xkl::io::DecodeResult r = xkl::io::DecodeFile(argv[3]);
@@ -36,17 +38,27 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "decode failed: %s\n", r.error.c_str());
             return 1;
         }
+        // C16: native rate by default; resample only when asked.
+        const int target = (argc == 5) ? std::atoi(argv[4]) : r.sample_rate_hz;
+        const xkl::io::ResampleResult rs = xkl::io::Resample(
+            r.samples.data(), r.frames, r.sample_rate_hz, target);
+        if (!rs.ok) {
+            std::fprintf(stderr, "resample failed: %s\n", rs.error.c_str());
+            return 1;
+        }
+
         std::FILE* out = std::fopen(argv[2], "wb");
         if (out == nullptr) {
             std::fprintf(stderr, "cannot write %s\n", argv[2]);
             return 1;
         }
-        std::fwrite(r.samples.data(), sizeof(std::int16_t),
-                    r.samples.size(), out);
+        std::fwrite(rs.samples.data(), sizeof(std::int16_t),
+                    rs.samples.size(), out);
         std::fclose(out);
-        std::printf("container,%s\nrate_hz,%d\nframes,%lld\n",
+        std::printf("container,%s\ncapture_rate_hz,%d\nrate_hz,%d\n"
+                    "frames,%zu\nresampler,%s\n",
                     xkl::io::ContainerName(r.container), r.sample_rate_hz,
-                    static_cast<long long>(r.frames));
+                    rs.rate_hz, rs.samples.size(), rs.resampler.c_str());
         return 0;
     }
 
