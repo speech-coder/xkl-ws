@@ -145,14 +145,17 @@ find_package(Arrow REQUIRED)
 add_library(xkl-analysis STATIC
     src/analysis/arrow_sink.cpp
     src/analysis/csv_sink.cpp
+    src/analysis/registry.cpp
+    src/analysis/analyzers/energy_spec.cpp
     src/analysis/analyzers/energy.cpp
 )
 target_include_directories(xkl-analysis PUBLIC src/analysis src/analysis/analyzers)
-target_link_libraries(xkl-analysis PUBLIC Arrow::arrow_shared)
+target_link_libraries(xkl-analysis PUBLIC Arrow::arrow_shared jsoncpp)
+target_include_directories(xkl-analysis PUBLIC /usr/include/jsoncpp)
 
 # Decode + analyse + emit: the M2 chain end to end, minus HTTP.
 add_executable(analyze_probe tools/analyze_probe.cpp)
-target_link_libraries(analyze_probe PRIVATE xkl-analysis xkl-io)
+target_link_libraries(analyze_probe PRIVATE xkl-analysis xkl-io jsoncpp)
 
 # characterize drives BOTH trees - that is its job.
 add_executable(characterize tests/characterize.c)

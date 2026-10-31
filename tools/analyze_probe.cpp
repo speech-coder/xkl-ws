@@ -12,14 +12,30 @@
 #include <cstdint>
 #include <string>
 
-#include "analyzers/energy.h"
+#include <json/json.h>
+
 #include "arrow_sink.h"
+#include "registry.h"
 #include "csv_sink.h"
 #include "audio_decode.h"
 #include "resample.h"
 #include "digest.h"
 
 int main(int argc, char** argv) {
+    // Analyzers are looked up by type, exactly as POST /analyze will resolve
+    // the `analyses` array. Registration is explicit rather than a static
+    // initialiser - see the note in registry.h.
+    xkl::analysis::Registry registry;
+    xkl::analysis::RegisterBuiltinAnalyzers(registry);
+
+    if (argc == 2 && std::string(argv[1]) == "--capabilities") {
+        Json::StreamWriterBuilder w;
+        w["indentation"] = "  ";
+        std::printf("%s\n",
+            Json::writeString(w, registry.Capabilities()).c_str());
+        return 0;
+    }
+
     if (argc < 3) {
         std::fprintf(stderr,
             "usage: %s <wavfile> <outdir> [window_ms] [hop_ms]\n", argv[0]);
@@ -28,10 +44,22 @@ int main(int argc, char** argv) {
     const std::string path = argv[1];
     const std::string outdir = argv[2];
 
-    xkl::analysis::EnergyParams p;
-    if (argc > 3) p.window_ms = std::atof(argv[3]);
-    if (argc > 4) p.hop_ms    = std::atof(argv[4]);
+    Json::Value params;
+    if (argc > 3) params["window_ms"] = std::atof(argv[3]);
+    if (argc > 4) params["hop_ms"]    = std::atof(argv[4]);
     const int resample_to = (argc > 5) ? std::atoi(argv[5]) : 0;
+
+    const xkl::analysis::AnalyzerSpec* spec = registry.Find("energy");
+    if (spec == nullptr) {
+        std::fprintf(stderr, "no analyzer registered for 'energy'\n");
+        return 1;
+    }
+    std::string perr;
+    xkl::analysis::ParamsPtr parsed = spec->parse(params, &perr);
+    if (parsed == nullptr) {
+        std::fprintf(stderr, "invalid parameters: %s\n", perr.c_str());
+        return 2;
+    }
 
     const xkl::io::DecodeResult d = xkl::io::DecodeFile(path);
     if (!d.ok) {
@@ -74,9 +102,16 @@ int main(int argc, char** argv) {
     tee.Add(&sink);
     tee.Add(&csv);
 
-    xkl::analysis::RunEnergy(rs.samples.data(),
-                             static_cast<std::int64_t>(rs.samples.size()),
-                             rs.rate_hz, p, tee);
+    xkl::analysis::AnalysisCtx ctx;
+    ctx.samples        = rs.samples.data();
+    ctx.frames         = static_cast<std::int64_t>(rs.samples.size());
+    ctx.sample_rate_hz = rs.rate_hz;
+
+    std::string rerr;
+    if (!spec->run(ctx, *parsed, tee, &rerr)) {
+        std::fprintf(stderr, "analysis failed: %s\n", rerr.c_str());
+        return 1;
+    }
 
     if (!csv.error().empty()) {
         std::fprintf(stderr, "csv sink failed: %s\n", csv.error().c_str());
@@ -97,7 +132,10 @@ int main(int argc, char** argv) {
                 static_cast<double>(src.pcm_duration_samples) /
                 src.pcm_sample_rate);
     std::printf("resampler,%s\n", src.resampler.c_str());
-    std::printf("layer,energy.rms.v1\n");
+    std::printf("layer,%s\n", spec->layer_id(*parsed).c_str());
+    std::printf("context_samples,%lld\n",
+                static_cast<long long>(
+                    spec->context_samples(*parsed, rs.rate_hz)));
     std::printf("frames,%lld\n",
                 static_cast<long long>(sink.frames_written()));
     return 0;
