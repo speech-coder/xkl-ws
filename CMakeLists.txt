@@ -69,12 +69,15 @@ target_link_libraries(xkl-core PUBLIC m)
 add_executable(xkl-ws
     src/main.cpp
     src/controllers/HealthController.cpp
+    src/controllers/AnalyzeController.cpp
     src/controllers/WaveformStateController.cpp
     src/s3/S3Client.cpp
     src/docvalidate/DocCheck.cpp
 )
 
 target_link_libraries(xkl-ws PRIVATE
+    xkl-analysis
+    xkl-io
     Drogon::Drogon
     yaml-cpp
     CURL::libcurl

@@ -33,3 +33,80 @@ foo: bar
 ### 5. Read a waveform state that was never stored
 # Expect: 404, {"error":"waveform state not found: does-not-exist"}
 GET {{baseUrl}}/v1/waveforms/does-not-exist/state
+
+### 6. Capabilities - the analyzer registry
+# Expect: 200, {"analyzers":[{"type":"energy","deps":["wave.pcm"],...}]}
+# This is what lets a client build parameter forms instead of hardcoding them,
+# and compute an expected layer id without calling the service (section 4.7).
+GET {{baseUrl}}/capabilities
+
+### 7. Analyze - energy, JSON inline
+# Expect: 200, {"_manifest":{...},"layers":[{"layer_id":"energy.rms.v1",...}]}
+# file:// is loopback-only (C15). Adjust the path to a waveform you have.
+POST {{baseUrl}}/analyze
+Content-Type: application/json
+
+{
+  "source": { "uri": "file:///home/giovanni/xkl/src/xkl_linux/WAVEFORMS/heavens.wav" },
+  "analyses": [ { "type": "energy", "params": { "window_ms": 25, "hop_ms": 10 } } ]
+}
+
+### 8. Analyze - the same request, as an Arrow IPC stream
+# Expect: 200, content-type application/vnd.apache.arrow.stream, binary body.
+# The IPC *stream* format has no "ARROW" magic - that belongs to the file
+# format - so judge this by the content type, not by eyeballing the body.
+POST {{baseUrl}}/analyze
+Content-Type: application/json
+Accept: application/vnd.apache.arrow.stream
+
+{
+  "source": { "uri": "file:///home/giovanni/xkl/src/xkl_linux/WAVEFORMS/heavens.wav" },
+  "analyses": [ { "type": "energy" } ]
+}
+
+### 9. Analyze - resample to 16 kHz explicitly
+# Expect: 200, _manifest.pcm_sample_rate 16000, resampler "soxr/x.y.z/VHQ".
+# C16: the default is the source's native rate; resample_to is opt-in, and
+# whatever it does is recorded in the manifest.
+POST {{baseUrl}}/analyze
+Content-Type: application/json
+
+{
+  "source": { "uri": "file:///home/giovanni/xkl/src/xkl_linux/WAVEFORMS/heavens.wav",
+              "resample_to": 16000 },
+  "analyses": [ { "type": "energy" } ]
+}
+
+### 10. Analyze - unknown analyzer
+# Expect: 400, {"error":"unknown analyzer: nosuch","detail":"GET /capabilities ..."}
+POST {{baseUrl}}/analyze
+Content-Type: application/json
+
+{
+  "source": { "uri": "file:///home/giovanni/xkl/src/xkl_linux/WAVEFORMS/heavens.wav" },
+  "analyses": [ { "type": "nosuch" } ]
+}
+
+### 11. Analyze - parameters that cannot be honoured
+# Expect: 400, {"error":"invalid params for energy","detail":"hop_ms must be ..."}
+# Rejected rather than clamped: a silent substitution produces numbers that do
+# not match the request, with nothing in the output recording it.
+POST {{baseUrl}}/analyze
+Content-Type: application/json
+
+{
+  "source": { "uri": "file:///home/giovanni/xkl/src/xkl_linux/WAVEFORMS/heavens.wav" },
+  "analyses": [ { "type": "energy", "params": { "window_ms": 10, "hop_ms": 99 } } ]
+}
+
+### 12. Analyze - a scheme that is not yet supported
+# Expect: 400, {"error":"unsupported source.uri"}
+# http(s):// and s3:// arrive with UriReader and its SSRF defences (section 5);
+# accepting them before that would be accepting them without the defences.
+POST {{baseUrl}}/analyze
+Content-Type: application/json
+
+{
+  "source": { "uri": "https://example.invalid/x.wav" },
+  "analyses": [ { "type": "energy" } ]
+}

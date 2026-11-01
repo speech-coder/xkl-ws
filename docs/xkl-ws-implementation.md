@@ -475,8 +475,15 @@ compute an expected `layer_id` without calling the service (§1.9).
 
 The existing `GET`/`PUT /v1/waveforms/{id}/state` routes predate this design.
 They were the MVP walking skeleton that proved the S3 path end-to-end; they are
-superseded by `POST /analyze` plus `output.uri` and should be removed once
-`/analyze` lands, not extended.
+superseded by `POST /analyze` plus `output.uri` and should be removed, not
+extended.
+
+**Removal is gated on `output.uri`, not on `/analyze` existing.** `POST
+/analyze` landed in M2, but `output.uri` is M5 — so removing these now would
+delete the only end-to-end coverage of the S3 write path with nothing to
+replace it, and would break `smoketest/run.sh`. They stay, unextended, until
+M5. This is a clarification of the sentence above rather than a reversal of
+it.
 
 ### 4.8 Content negotiation
 

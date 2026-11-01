@@ -127,3 +127,115 @@ void ArrowLayerSink::EndLayer() {
 }
 
 }  // namespace xkl::analysis
+
+// ---------------------------------------------------------------------------
+// ArrowBufferSink
+// ---------------------------------------------------------------------------
+
+namespace xkl::analysis {
+
+struct ArrowBufferSink::Impl {
+    SourceInfo  source;
+    LayerSpec   spec;
+    std::string error;
+    std::string ipc;
+    std::vector<std::int64_t> t0;
+    std::vector<std::int32_t> values;
+};
+
+ArrowBufferSink::ArrowBufferSink(SourceInfo source) : impl_(new Impl) {
+    impl_->source = std::move(source);
+}
+ArrowBufferSink::~ArrowBufferSink() = default;
+
+const std::string& ArrowBufferSink::error() const { return impl_->error; }
+std::int64_t ArrowBufferSink::frames_written() const {
+    return static_cast<std::int64_t>(impl_->t0.size());
+}
+const LayerSpec& ArrowBufferSink::spec() const { return impl_->spec; }
+const std::string& ArrowBufferSink::ipc() const { return impl_->ipc; }
+const std::vector<std::int64_t>& ArrowBufferSink::t0() const { return impl_->t0; }
+const std::vector<std::int32_t>& ArrowBufferSink::values() const {
+    return impl_->values;
+}
+
+void ArrowBufferSink::BeginLayer(const LayerSpec& spec) {
+    impl_->spec = spec;
+    impl_->t0.clear();
+    impl_->values.clear();
+    impl_->ipc.clear();
+}
+
+void ArrowBufferSink::EmitFrame(std::int64_t t0_samples,
+                                const std::int32_t* values, int dim) {
+    if (!impl_->error.empty()) return;
+    if (dim != impl_->spec.dim) {
+        impl_->error = "frame dim does not match layer dim";
+        return;
+    }
+    impl_->t0.push_back(t0_samples);
+    for (int d = 0; d < dim; ++d) impl_->values.push_back(values[d]);
+}
+
+void ArrowBufferSink::EndLayer() {
+    if (!impl_->error.empty()) return;
+
+    arrow::Int64Builder t0b;
+    arrow::Int32Builder vb;
+    arrow::Status s = t0b.AppendValues(impl_->t0);
+    if (!s.ok()) { impl_->error = "append t0: " + s.ToString(); return; }
+    s = vb.AppendValues(impl_->values);
+    if (!s.ok()) { impl_->error = "append values: " + s.ToString(); return; }
+
+    std::shared_ptr<arrow::Array> t0a, va;
+    s = t0b.Finish(&t0a);
+    if (!s.ok()) { impl_->error = "finish t0: " + s.ToString(); return; }
+    s = vb.Finish(&va);
+    if (!s.ok()) { impl_->error = "finish values: " + s.ToString(); return; }
+
+    const SourceInfo& src = impl_->source;
+    auto md = arrow::key_value_metadata(
+        {"xkl.format.version",
+         "xkl.source.uri", "xkl.source.sha256", "xkl.source.capture_rate",
+         "xkl.source.container",
+         "xkl.pcm.sample_rate", "xkl.pcm.encoding", "xkl.pcm.duration_samples",
+         "xkl.pcm.sha256", "xkl.resampler",
+         "xkl.layer.id", "xkl.layer.type", "xkl.layer.dim",
+         "xkl.layer.hop_samples", "xkl.layer.window_samples"},
+        {"2",
+         src.source_uri, src.source_sha256,
+         std::to_string(src.capture_rate_hz), src.container,
+         std::to_string(src.pcm_sample_rate), src.pcm_encoding,
+         std::to_string(src.pcm_duration_samples), src.pcm_sha256,
+         src.resampler,
+         impl_->spec.layer_id, impl_->spec.type,
+         std::to_string(impl_->spec.dim),
+         std::to_string(impl_->spec.hop_samples),
+         std::to_string(impl_->spec.window_samples)});
+
+    auto schema = arrow::schema(
+        {arrow::field("t0", arrow::int64(), false),
+         arrow::field("value", arrow::int32(), false)}, md);
+    auto batch = arrow::RecordBatch::Make(
+        schema, static_cast<std::int64_t>(impl_->t0.size()), {t0a, va});
+
+    auto outr = arrow::io::BufferOutputStream::Create();
+    if (!outr.ok()) { impl_->error = "buffer: " + outr.status().ToString(); return; }
+    auto out = *outr;
+
+    auto wr = arrow::ipc::MakeStreamWriter(out, schema);
+    if (!wr.ok()) { impl_->error = "writer: " + wr.status().ToString(); return; }
+    auto writer = *wr;
+
+    s = writer->WriteRecordBatch(*batch);
+    if (!s.ok()) { impl_->error = "write: " + s.ToString(); return; }
+    s = writer->Close();
+    if (!s.ok()) { impl_->error = "close writer: " + s.ToString(); return; }
+
+    auto bufr = out->Finish();
+    if (!bufr.ok()) { impl_->error = "finish: " + bufr.status().ToString(); return; }
+    impl_->ipc.assign(reinterpret_cast<const char*>((*bufr)->data()),
+                      static_cast<std::size_t>((*bufr)->size()));
+}
+
+}  // namespace xkl::analysis
