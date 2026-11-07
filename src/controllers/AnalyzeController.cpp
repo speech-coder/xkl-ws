@@ -11,6 +11,7 @@
 #include "audio_decode.h"
 #include "digest.h"
 #include "resample.h"
+#include "span.h"
 
 using namespace drogon;
 
@@ -173,9 +174,47 @@ void AnalyzeController::analyze(
 
     xkl::analysis::ArrowBufferSink sink(src);
     xkl::analysis::AnalysisCtx ctx;
-    ctx.samples        = rs.samples.data();
-    ctx.frames         = static_cast<std::int64_t>(rs.samples.size());
     ctx.sample_rate_hz = rs.rate_hz;
+    // Section 4.3: two request shapes, and times are milliseconds at the API
+    // boundary because a client cannot know the canonical rate before it asks.
+    // The server resolves to samples with one rounding rule and echoes the
+    // result, so a client never derives frame indices from the ms it sent.
+    const std::int64_t total = static_cast<std::int64_t>(rs.samples.size());
+    const std::int64_t context = spec->context_samples(*params, rs.rate_hz);
+
+    std::int64_t want_from = 0, want_to = 0;
+    if (env.isMember("range")) {
+        const Json::Value& rg = env["range"];
+        if (rg.isMember("t0_ms")) {
+            if (!rg["t0_ms"].isNumeric()) {
+                callback(Fail(k400BadRequest, "range.t0_ms must be a number"));
+                return;
+            }
+            want_from = xkl::analysis::MsToSamples(rg["t0_ms"].asDouble(),
+                                                   rs.rate_hz);
+        }
+        if (rg.isMember("t1_ms")) {
+            if (!rg["t1_ms"].isNumeric()) {
+                callback(Fail(k400BadRequest, "range.t1_ms must be a number"));
+                return;
+            }
+            want_to = xkl::analysis::MsToSamples(rg["t1_ms"].asDouble(),
+                                                 rs.rate_hz);
+        }
+        if (want_to > 0 && want_to <= want_from) {
+            callback(Fail(k400BadRequest, "range.t1_ms must exceed t0_ms"));
+            return;
+        }
+    }
+    const xkl::analysis::ResolvedRange rr =
+        xkl::analysis::ResolveRange(want_from, want_to, total, context);
+
+    ctx.samples        = rs.samples.data() + rr.span_first;
+    ctx.frames         = rr.span_frames;
+    ctx.first_sample   = rr.span_first;
+    ctx.total_frames   = total;
+    ctx.range_from     = rr.from;
+    ctx.range_to       = rr.to;
 
     std::string rerr;
     if (!spec->run(ctx, *params, sink, &rerr)) {
@@ -195,8 +234,12 @@ void AnalyzeController::analyze(
     // C11: the ETag is the thing that determines the bytes. A real
     // content-addressed key arrives with the planner in M3; until then this is
     // the PCM digest plus the layer id, which is honest about what it covers.
+    // C11: the ETag keys on what determines the bytes - which now includes
+    // the range, since a range-scoped result is a different response from a
+    // whole-file one. A real content-addressed key arrives with the planner.
     const std::string etag =
-        "\"" + src.pcm_sha256.substr(0, 32) + "-" + sink.spec().layer_id + "\"";
+        "\"" + src.pcm_sha256.substr(0, 32) + "-" + sink.spec().layer_id +
+        "-" + std::to_string(rr.from) + ":" + std::to_string(rr.to) + "\"";
     if (req->getHeader("If-None-Match") == etag) {
         auto resp = HttpResponse::newHttpResponse();
         resp->setStatusCode(k304NotModified);
@@ -240,6 +283,9 @@ void AnalyzeController::analyze(
         static_cast<Json::Int64>(src.pcm_duration_samples);
     manifest["pcm_sha256"]           = src.pcm_sha256;
     manifest["resampler"]            = src.resampler;
+    // Echoed so the client uses the server's resolution rather than its own.
+    manifest["range_from_samples"]   = static_cast<Json::Int64>(rr.from);
+    manifest["range_to_samples"]     = static_cast<Json::Int64>(rr.to);
 
     Json::Value layer;
     layer["layer_id"]       = sink.spec().layer_id;

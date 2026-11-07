@@ -87,13 +87,16 @@ class TestEnergyAgainstNumpy(unittest.TestCase):
                                    capture_output=True, check=True)
                     samples = np.fromfile(raw, dtype="<i2")
 
-                    subprocess.run(
+                    proc = subprocess.run(
                         [str(ANALYZE), str(path), tmp,
                          str(WINDOW_MS), str(HOP_MS)],
-                        capture_output=True, check=True)
+                        capture_output=True, text=True, check=True)
+                    layer_id = dict(
+                        l.split(",", 1) for l in proc.stdout.splitlines()[1:]
+                        if "," in l)["layer"]
 
                     with pa.ipc.open_stream(
-                            str(Path(tmp) / "energy.rms.v1.arrow")) as r:
+                            str(Path(tmp) / (layer_id + ".arrow"))) as r:
                         table = r.read_all()
                     got = table["value"].to_pylist()
 
@@ -119,18 +122,20 @@ class TestEnergyAgainstNumpy(unittest.TestCase):
             self.skipTest("no reference waveform available")
 
         with tempfile.TemporaryDirectory() as tmp:
-            subprocess.run([str(ANALYZE), str(path), tmp,
-                            str(WINDOW_MS), str(HOP_MS)],
-                           capture_output=True, check=True)
+            proc = subprocess.run([str(ANALYZE), str(path), tmp,
+                                   str(WINDOW_MS), str(HOP_MS)],
+                                  capture_output=True, text=True, check=True)
+            layer_id = dict(l.split(",", 1) for l in proc.stdout.splitlines()[1:]
+                            if "," in l)["layer"]
 
             with pa.ipc.open_stream(
-                    str(Path(tmp) / "energy.rms.v1.arrow")) as r:
+                    str(Path(tmp) / (layer_id + ".arrow"))) as r:
                 table = r.read_all()
             arrow_rows = list(zip(table["t0"].to_pylist(),
                                   table["value"].to_pylist()))
 
             csv_rows = []
-            with (Path(tmp) / "energy.rms.v1.csv").open() as fh:
+            with (Path(tmp) / (layer_id + ".csv")).open() as fh:
                 next(fh)  # header
                 for line in fh:
                     t0, v = line.strip().split(",")

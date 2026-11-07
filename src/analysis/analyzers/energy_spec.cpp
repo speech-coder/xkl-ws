@@ -36,14 +36,27 @@ ParamsPtr ParseEnergy(const Json::Value& v, std::string* error) {
     return box;
 }
 
-std::string EnergyLayerId(const Params&) { return "energy.rms.v1"; }
+// 1.9: the id is type plus salient params, as <shortname><value> segments in
+// the analyzer's declared order, joined by ".". Values are RESOLVED SAMPLES,
+// not the millisecond parameters - 1.9's own example turns hop_ms=16 into
+// h256, because the grid lives in samples.
+//
+// This matters for correctness, not tidiness: a constant id would give two
+// analyses with different windows the same cache key and the same ETag.
+std::string EnergyLayerId(const Params& p, int rate) {
+    const auto& e = static_cast<const EnergyParamsBox&>(p).p;
+    return "energy.rms.v1"
+           ".w" + std::to_string(EnergyWindowSamples(e, rate)) +
+           ".h" + std::to_string(EnergyHopSamples(e, rate));
+}
 
 // Half a window either side. Frames near a range edge must be computed from
 // real signal, or analyze(range) and analyze(whole)[range] disagree at the
 // seams - the property M3's range-equivalence test exists to hold.
 std::int64_t EnergyContext(const Params& p, int rate) {
-    const auto& e = static_cast<const EnergyParamsBox&>(p).p;
-    return static_cast<std::int64_t>(e.window_ms * rate / 1000.0 + 0.5) / 2;
+    // Half a window either side. A frame centred at t reads [t-win/2, t+win/2).
+    return EnergyWindowSamples(static_cast<const EnergyParamsBox&>(p).p, rate) / 2
+           + 1;   // +1 absorbs the rounding in win/2 for odd windows
 }
 
 bool RunEnergySpec(const AnalysisCtx& ctx, const Params& p, LayerSink& sink,
@@ -52,8 +65,7 @@ bool RunEnergySpec(const AnalysisCtx& ctx, const Params& p, LayerSink& sink,
         *error = "no samples"; return false;
     }
     const auto& e = static_cast<const EnergyParamsBox&>(p).p;
-    RunEnergy(ctx.samples, ctx.frames, ctx.sample_rate_hz, e, sink);
-    return true;
+    return RunEnergy(ctx, e, EnergyLayerId(p, ctx.sample_rate_hz), sink, error);
 }
 
 Json::Value EnergySchema() {
@@ -88,6 +100,9 @@ void RegisterBuiltinAnalyzers(Registry& r) {
     energy.type            = "energy";
     energy.deps            = {"wave.pcm"};
     energy.salient_params  = {"window_ms", "hop_ms"};
+    // 1.9: /capabilities publishes the short names so a client or the
+    // concierge can compute an expected layer_id without calling the service.
+    energy.salient_short   = {"w", "h"};
     energy.param_schema    = EnergySchema();
     energy.parse           = &ParseEnergy;
     energy.layer_id        = &EnergyLayerId;

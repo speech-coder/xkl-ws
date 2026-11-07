@@ -83,10 +83,16 @@ class TestRegistry(unittest.TestCase):
             proc = analyze(25.0, 10.0, tmp)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             out = dict(line.split(",") for line in proc.stdout.splitlines()[1:])
-            self.assertEqual(out["layer"], "energy.rms.v1")
-            # Half a 250-sample window at 10 kHz. Analyzers declare this so the
-            # planner can widen a range and keep frames on real signal (C9).
-            self.assertEqual(int(out["context_samples"]), 125)
+            # 1.9: the id is type plus salient params as <short><value>, and
+            # the values are RESOLVED SAMPLES - 25 ms and 10 ms at 10 kHz.
+            # A constant id would give two different analyses one cache key.
+            self.assertEqual(out["layer"], "energy.rms.v1.w250.h100")
+
+            # Half a 250-sample window, plus one. Analyzers declare this so the
+            # planner can widen a range and keep edge frames on real signal
+            # (C9). The +1 covers odd windows, where a frame centred at c
+            # reads [c-win/2, c+win/2+1).
+            self.assertEqual(int(out["context_samples"]), 126)
 
 
 if __name__ == "__main__":

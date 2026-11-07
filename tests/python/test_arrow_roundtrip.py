@@ -53,11 +53,16 @@ class TestArrowRoundTrip(unittest.TestCase):
 
     def _round_trip(self, path, container, rate, frames):
         with tempfile.TemporaryDirectory() as tmp:
-            subprocess.run(
+            proc = subprocess.run(
                 [str(PROBE), str(path), tmp, str(WINDOW_MS), str(HOP_MS)],
                 capture_output=True, text=True, check=True,
             )
-            layer = Path(tmp) / "energy.rms.v1.arrow"
+            # The layer id encodes the resolved window and hop (1.9), so it
+            # differs per sample rate. Read it rather than hardcoding it.
+            meta = dict(l.split(",", 1) for l in proc.stdout.splitlines()[1:]
+                        if "," in l)
+            layer_id = meta["layer"]
+            layer = Path(tmp) / (layer_id + ".arrow")
             self.assertTrue(layer.exists(), "no layer written")
 
             with pa.ipc.open_stream(str(layer)) as reader:
@@ -69,7 +74,9 @@ class TestArrowRoundTrip(unittest.TestCase):
             self.assertEqual(md["xkl.source.container"], container)
             self.assertEqual(int(md["xkl.pcm.sample_rate"]), rate)
             self.assertEqual(int(md["xkl.pcm.duration_samples"]), frames)
-            self.assertEqual(md["xkl.layer.id"], "energy.rms.v1")
+            self.assertEqual(md["xkl.layer.id"], layer_id)
+            self.assertTrue(layer_id.startswith("energy.rms.v1."),
+                            "unexpected layer id: " + layer_id)
 
             # The digest must be the real thing, not a well-formed placeholder.
             self.assertEqual(

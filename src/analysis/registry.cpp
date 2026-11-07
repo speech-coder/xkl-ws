@@ -34,6 +34,10 @@ Json::Value Registry::Capabilities() const {
         for (const auto& p : s.salient_params) salient.append(p);
         a["salient_params"] = salient;
 
+        Json::Value shortnames(Json::arrayValue);
+        for (const auto& n : s.salient_short) shortnames.append(n);
+        a["salient_short"] = shortnames;
+
         a["param_schema"] = s.param_schema;
         analyzers.append(a);
     }

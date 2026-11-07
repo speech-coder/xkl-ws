@@ -1,7 +1,7 @@
 // Decode a waveform, run the energy analyzer, write Arrow. The M2 chain
 // end to end, minus HTTP.
 //
-//   ./analyze_probe <wavfile> <outdir> [window_ms] [hop_ms] [resample_to_hz]
+//   ./analyze_probe <wavfile> <outdir> [window_ms] [hop_ms] [resample_to_hz] [t0_ms] [t1_ms]
 //
 // Per C16 the default is the source's native rate; resample_to is explicit.
 //
@@ -16,6 +16,7 @@
 
 #include "arrow_sink.h"
 #include "registry.h"
+#include "span.h"
 #include "csv_sink.h"
 #include "audio_decode.h"
 #include "resample.h"
@@ -48,6 +49,8 @@ int main(int argc, char** argv) {
     if (argc > 3) params["window_ms"] = std::atof(argv[3]);
     if (argc > 4) params["hop_ms"]    = std::atof(argv[4]);
     const int resample_to = (argc > 5) ? std::atoi(argv[5]) : 0;
+    const double t0_ms = (argc > 6) ? std::atof(argv[6]) : -1.0;
+    const double t1_ms = (argc > 7) ? std::atof(argv[7]) : -1.0;
 
     const xkl::analysis::AnalyzerSpec* spec = registry.Find("energy");
     if (spec == nullptr) {
@@ -106,6 +109,21 @@ int main(int argc, char** argv) {
     ctx.samples        = rs.samples.data();
     ctx.frames         = static_cast<std::int64_t>(rs.samples.size());
     ctx.sample_rate_hz = rs.rate_hz;
+    const std::int64_t total = static_cast<std::int64_t>(rs.samples.size());
+    const std::int64_t context = spec->context_samples(*parsed, rs.rate_hz);
+    const std::int64_t from = (t0_ms >= 0.0)
+        ? xkl::analysis::MsToSamples(t0_ms, rs.rate_hz) : 0;
+    const std::int64_t to = (t1_ms >= 0.0)
+        ? xkl::analysis::MsToSamples(t1_ms, rs.rate_hz) : 0;
+    const xkl::analysis::ResolvedRange rr =
+        xkl::analysis::ResolveRange(from, to, total, context);
+
+    ctx.samples        = rs.samples.data() + rr.span_first;
+    ctx.frames         = rr.span_frames;
+    ctx.first_sample   = rr.span_first;
+    ctx.total_frames   = total;
+    ctx.range_from     = rr.from;
+    ctx.range_to       = rr.to;
 
     std::string rerr;
     if (!spec->run(ctx, *parsed, tee, &rerr)) {
@@ -132,7 +150,11 @@ int main(int argc, char** argv) {
                 static_cast<double>(src.pcm_duration_samples) /
                 src.pcm_sample_rate);
     std::printf("resampler,%s\n", src.resampler.c_str());
-    std::printf("layer,%s\n", spec->layer_id(*parsed).c_str());
+    std::printf("layer,%s\n", spec->layer_id(*parsed, rs.rate_hz).c_str());
+    std::printf("range_from,%lld\n", static_cast<long long>(rr.from));
+    std::printf("range_to,%lld\n", static_cast<long long>(rr.to));
+    std::printf("span_first,%lld\n", static_cast<long long>(rr.span_first));
+    std::printf("span_frames,%lld\n", static_cast<long long>(rr.span_frames));
     std::printf("context_samples,%lld\n",
                 static_cast<long long>(
                     spec->context_samples(*parsed, rs.rate_hz)));

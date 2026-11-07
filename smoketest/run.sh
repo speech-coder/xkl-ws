@@ -92,7 +92,10 @@ if [ -f "$WAVEFORM" ]; then
     body=$(printf '%s' "$resp" | sed '$d')
     check_status   "POST /analyze (json)" "200" "$status"
     check_contains "POST /analyze manifest" '"_manifest"' "$body"
-    check_contains "POST /analyze layer id" '"energy.rms.v1"' "$body"
+    # 1.9: the layer id carries the salient params as resolved SAMPLES, so two
+    # analyses with different windows cannot share a cache key or an ETag.
+    check_contains "POST /analyze layer id encodes the params (1.9)" \
+        '"energy.rms.v1.w250.h100"' "$body"
     check_contains "POST /analyze records the resampler" '"resampler"' "$body"
 
     # Arrow. Note the IPC *stream* format has no "ARROW" magic - that belongs
@@ -124,6 +127,30 @@ if [ -f "$WAVEFORM" ]; then
         -H 'Content-Type: application/json' -H "If-None-Match: $etag" \
         -d "$ANALYZE_BODY")
     check_status "POST /analyze honours If-None-Match (C11)" "304" "$status"
+
+    # Range: the resolved sample range is echoed (4.3), the grid is absolute,
+    # and a range-scoped result is a slice of the whole-file one (1.9). The
+    # offline suite proves the equivalence exhaustively; this checks the
+    # property survives the HTTP path.
+    range_body="{\"source\":{\"uri\":\"file://$WAVEFORM\"},\"analyses\":[{\"type\":\"energy\"}],\"range\":{\"t0_ms\":500,\"t1_ms\":1000}}"
+    resp=$(curl -s -w '\n%{http_code}' -X POST "$BASE_URL/analyze" \
+        -H 'Content-Type: application/json' -d "$range_body")
+    status=$(printf '%s' "$resp" | tail -n1)
+    body=$(printf '%s' "$resp" | sed '$d')
+    check_status   "POST /analyze with a range" "200" "$status"
+    check_contains "POST /analyze echoes the resolved range (4.3)" \
+        '"range_from_samples":5000' "$body"
+    check_contains "POST /analyze range ends where asked" \
+        '"range_to_samples":10000' "$body"
+    # First frame at 5000, not at 0 and not at some request-relative offset:
+    # the grid is anchored at sample 0 of the source (C9).
+    check_contains "POST /analyze frames sit on the absolute grid (C9)" \
+        '"t0":[5000,5100' "$body"
+
+    status=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/analyze" \
+        -H 'Content-Type: application/json' \
+        -d "{\"source\":{\"uri\":\"file://$WAVEFORM\"},\"analyses\":[{\"type\":\"energy\"}],\"range\":{\"t0_ms\":900,\"t1_ms\":100}}")
+    check_status "POST /analyze rejects an inverted range" "400" "$status"
 
     for bad in \
         '{"source":{"uri":"https://example.invalid/x.wav"},"analyses":[{"type":"energy"}]}' \
