@@ -78,6 +78,17 @@ Worth not rediscovering:
   (`lspformant.c:137`), rendered `*` in the Motif UI. Take `abs()` for the
   value; the sign records how it was found. ~1.4% of frames.
 - **`f0 = 0` is a real reading** (unvoiced), not a null.
+- **soxr dithers int16 output by default, and its RNG is per-thread.**
+  `SOXR_TPDF` is flag 0 and applies *only* when `otype` is int16 — so choosing
+  int16 out to avoid a quantisation step opts into a **randomised** one.
+  Measured: 16 threads produced 16 different results, one LSB apart from about
+  sample 6. Serial runs were perfectly deterministic, which is why nothing
+  noticed. `SOXR_NO_DITHER` is mandatory here: `xkl.pcm.sha256` is what V2.1
+  calls the field that "turns probably reproducible into verifiable", and a
+  digest that varies between identical requests is worse than none.
+  `tests/resample-determinism.cpp` guards it — and it **must** be C++, because
+  every `resample_probe` run is a separate process and no Python test can
+  exercise shared in-process state.
 - **`lspecto`'s `getf0` segfaults on `samrat <= 0`** — `nmax` is assigned only
   inside `if (samrat > 0)`, and the else branch prints and falls through to a
   loop bounded by it. The xkl port returns 0 instead.

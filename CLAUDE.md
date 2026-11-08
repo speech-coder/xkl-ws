@@ -203,6 +203,13 @@ worker thread kills every in-flight request, and `lspecto`'s `exit(0)` does it
 with a success status a supervisor reads as a clean shutdown. The xkl path
 reports through `spectro->status` / `status_detail` / `warnings` instead.
 
+**Determinism is part of the contract, not just thread-safety.** `xkl-ws` is
+stateless (C8) and everything it needs between requests travels in the payload,
+so identical requests must give byte-identical answers however they interleave.
+That is stronger than "no crashes": soxr's default int16 dither passed every
+serial test while making `xkl.pcm.sha256` differ per thread.
+`./build/resample_determinism` and the smoketest's concurrency check guard it.
+
 `tests/audit-globals.sh` measures all of this. It reads the objects CMake
 built, not the stale `legacy/*/*.o` from an older Makefile build.
 

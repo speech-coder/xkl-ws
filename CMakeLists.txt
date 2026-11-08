@@ -16,6 +16,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(MYSQL_LIBRARIES /usr/lib/x86_64-linux-gnu/libmysqlclient.so CACHE FILEPATH "" FORCE)
 set(MYSQL_INCLUDE_DIRS /usr/include/mysql CACHE PATH "" FORCE)
 
+find_package(Threads REQUIRED)
 find_package(Drogon CONFIG REQUIRED)
 find_package(yaml-cpp REQUIRED)
 find_package(CURL REQUIRED)
@@ -131,6 +132,12 @@ target_link_libraries(xkl-io PUBLIC xkl-core OpenSSL::Crypto ${SOXR_LIB})
 # Lets tests/python exercise every container format without linking C++.
 add_executable(decode_probe tools/decode_probe.cpp)
 target_link_libraries(decode_probe PRIVATE xkl-io)
+
+# Concurrency regression for the resampler. Must be C++: every resample_probe
+# run is a separate process, so the Python suite cannot exercise shared
+# in-process state at all.
+add_executable(resample_determinism tests/resample-determinism.cpp)
+target_link_libraries(resample_determinism PRIVATE xkl-io Threads::Threads)
 
 # Raw PCM in and out, so the resampler can be tested with nothing else in the
 # path - a failure cannot be a decode problem in disguise.

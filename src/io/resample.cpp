@@ -52,6 +52,21 @@ ResampleResult Resample(const std::int16_t* in, std::int64_t frames,
     // not in the original signal path.
     soxr_io_spec_t io = soxr_io_spec(SOXR_INT16_I, SOXR_INT16_I);
 
+    // SOXR_NO_DITHER, and this is not optional here.
+    //
+    // soxr applies TPDF dither by default, and ONLY when the output type is
+    // int16 - so choosing int16 out to avoid a quantisation step silently
+    // opted into a randomised one. Its RNG is per-thread, which makes the
+    // output differ between concurrent calls: measured 8 distinct results
+    // from 8 threads, differing by one LSB from about sample 6 onward.
+    //
+    // Dither is right for audio someone listens to, because it decorrelates
+    // quantisation error into noise. It is wrong for measurement. It would
+    // make xkl.pcm.sha256 - the field V2.1 says "turns probably reproducible
+    // into verifiable" - vary between identical requests, which is worse than
+    // publishing no digest at all.
+    io.flags = SOXR_NO_DITHER;
+
     // VHQ, and explicit: soxr_oneshot defaults to SOXR_LQ, which is a cubic
     // interpolator - fine for audio playback, not for something whose output
     // is measured.

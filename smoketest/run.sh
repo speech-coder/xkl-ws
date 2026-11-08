@@ -152,6 +152,42 @@ if [ -f "$WAVEFORM" ]; then
         -d "{\"source\":{\"uri\":\"file://$WAVEFORM\"},\"analyses\":[{\"type\":\"energy\"}],\"range\":{\"t0_ms\":900,\"t1_ms\":100}}")
     check_status "POST /analyze rejects an inverted range" "400" "$status"
 
+    # Concurrency. The service is stateless (C8) and libxkl-core measures zero
+    # mutable globals, so heterogeneous requests running at once must give
+    # byte-identical answers to the same requests run one at a time.
+    #
+    # This is not theoretical: it caught soxr's default TPDF dither, whose RNG
+    # is per-thread, making xkl.pcm.sha256 differ between identical requests.
+    conc_dir=$(mktemp -d)
+    i=0
+    for w in 25 40 15; do
+        for rate in 0 8000; do
+            i=$((i + 1))
+            body="{\"source\":{\"uri\":\"file://$WAVEFORM\"$( [ "$rate" != 0 ] && printf ',\\"resample_to\\":%s' "$rate")},\"analyses\":[{\"type\":\"energy\",\"params\":{\"window_ms\":$w,\"hop_ms\":5}}]}"
+            printf '%s\n' "$body" > "$conc_dir/req.$i"
+            curl -s -X POST "$BASE_URL/analyze" -H 'Content-Type: application/json' \
+                -d "$body" | md5sum | cut -d' ' -f1 > "$conc_dir/serial.$i"
+        done
+    done
+
+    seq 1 "$i" | xargs -P 12 -I{} sh -c \
+        "curl -s -X POST '$BASE_URL/analyze' -H 'Content-Type: application/json' \
+         --data-binary @'$conc_dir/req.{}' | md5sum | cut -d' ' -f1 > '$conc_dir/conc.{}'"
+
+    conc_bad=0
+    for n in $(seq 1 "$i"); do
+        if [ "$(cat "$conc_dir/serial.$n")" != "$(cat "$conc_dir/conc.$n")" ]; then
+            conc_bad=$((conc_bad + 1))
+        fi
+    done
+    if [ "$conc_bad" -eq 0 ]; then
+        echo "OK   POST /analyze is deterministic under concurrency ($i requests)"
+    else
+        echo "FAIL POST /analyze differs under concurrency ($conc_bad of $i)"
+        failures=$((failures + 1))
+    fi
+    rm -rf "$conc_dir"
+
     for bad in \
         '{"source":{"uri":"https://example.invalid/x.wav"},"analyses":[{"type":"energy"}]}' \
         "{\"source\":{\"uri\":\"file://$WAVEFORM\"},\"analyses\":[{\"type\":\"nosuch\"}]}" \
