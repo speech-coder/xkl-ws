@@ -175,6 +175,39 @@ change fails the baseline only — review the new numbers, then
 The Arrow examples need `-DXKL_WS_BUILD_ARROW_EXAMPLE=ON`; their tests skip
 cleanly without it.
 
+## Measured, and it needs M6 sooner than the table suggests
+
+The handler runs the DSP **synchronously on Drogon's event loop thread**, which
+is the one thing `xkl-ws-implementation.md` §5 opens by forbidding. Measured on
+22 cores with `threads_num: 4`:
+
+| | |
+|---|---|
+| `heavens.wav` (2.25 s @ 10 kHz) | 1.8 ms/request |
+| `LDN_II_1.wav` (18.7 s @ 44.1 kHz) | 18.8 ms/request |
+| throughput, 1 → 4 → 16 → 64 workers | 555 → 1135 → 1189 → 1023 req/s |
+
+Throughput **plateaus at four**, because four event loops are all there are.
+More clients do not help; 64 is slightly worse than 16.
+
+The throughput ceiling is the mild problem. The severe one is head-of-line
+blocking — a loop running DSP cannot service anything else on that connection:
+
+| `GET /health` | median | max |
+|---|---|---|
+| idle | 0.69 ms | 15 ms |
+| under 8 concurrent analyses | **547 ms** | **1.3 s** |
+
+**794× on the median.** A liveness probe with a one-second timeout fails under
+ordinary load, and an orchestrator then restarts a service that is working
+perfectly. Unrelated clients are penalised for someone else's analysis.
+
+The fix is already specified: §5's two pools — I/O threads for HTTP, a separate
+bounded work pool for DSP, handlers async and resuming on the callback, with
+`503` plus `Retry-After` past `limits.queue_depth`. It is listed under M6, but
+the numbers above argue for doing it before the service is used by more than
+one client at a time.
+
 ## Set aside, with a plan
 
 **[`synthesis-alignment.md`](synthesis-alignment.md)** — label a recording by
