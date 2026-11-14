@@ -95,6 +95,8 @@ Json::Value EnergySchema() {
 
 }  // namespace
 
+void RegisterZcr(Registry& r);   // analyzers/zcr.cpp
+
 void RegisterBuiltinAnalyzers(Registry& r) {
     AnalyzerSpec energy;
     energy.type            = "energy";
@@ -109,6 +111,38 @@ void RegisterBuiltinAnalyzers(Registry& r) {
     energy.context_samples = &EnergyContext;
     energy.run             = &RunEnergySpec;
     r.Add(std::move(energy));
+
+    // wave.pcm: the DAG root. It emits NO layer - the waveform travels by URL,
+    // not as rows (xkl-arrow-schema.md V2.0) - but it must be registered so
+    // dependency expansion can resolve it and so /capabilities describes the
+    // graph honestly rather than naming a node nobody can find.
+    AnalyzerSpec pcm;
+    pcm.type            = "wave.pcm";
+    pcm.deps            = {};
+    // A well-formed schema even though it takes no parameters: a client
+    // generating forms from /capabilities should find an empty properties
+    // object, not a missing one.
+    {
+        Json::Value schema;
+        schema["type"] = "object";
+        schema["properties"] = Json::Value(Json::objectValue);
+        schema["additionalProperties"] = false;
+        schema["description"] = "decoded, resampled PCM; the DAG root. "
+                                "Emits no layer - the waveform travels by URL "
+                                "(xkl-arrow-schema.md V2.0).";
+        pcm.param_schema = schema;
+    }
+    pcm.parse           = [](const Json::Value&, std::string*) -> ParamsPtr {
+        struct Empty : Params {};
+        return std::make_unique<Empty>();
+    };
+    pcm.layer_id        = [](const Params&, int) { return std::string("wave.pcm"); };
+    pcm.context_samples = [](const Params&, int) -> std::int64_t { return 0; };
+    pcm.run             = [](const AnalysisCtx&, const Params&, LayerSink&,
+                             std::string*) { return true; };   // decode already happened
+    r.Add(std::move(pcm));
+
+    RegisterZcr(r);
 }
 
 }  // namespace xkl::analysis

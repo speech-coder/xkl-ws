@@ -152,6 +152,28 @@ if [ -f "$WAVEFORM" ]; then
         -d "{\"source\":{\"uri\":\"file://$WAVEFORM\"},\"analyses\":[{\"type\":\"energy\"}],\"range\":{\"t0_ms\":900,\"t1_ms\":100}}")
     check_status "POST /analyze rejects an inverted range" "400" "$status"
 
+    # Planner: several analyses share one decode (4.1), dependencies are
+    # expanded, and each node carries a content-addressed key (4.6).
+    multi="{\"source\":{\"uri\":\"file://$WAVEFORM\"},\"analyses\":[{\"type\":\"energy\"},{\"type\":\"zcr\"}]}"
+    resp=$(curl -s -w '\n%{http_code}' -X POST "$BASE_URL/analyze" \
+        -H 'Content-Type: application/json' -d "$multi")
+    status=$(printf '%s' "$resp" | tail -n1)
+    body=$(printf '%s' "$resp" | sed '$d')
+    check_status   "POST /analyze with two analyses" "200" "$status"
+    check_contains "POST /analyze expands wave.pcm as a dependency" \
+        '"type":"wave.pcm"' "$body"
+    check_contains "POST /analyze returns the energy layer" \
+        '"energy.rms.v1' "$body"
+    check_contains "POST /analyze returns the zcr layer" \
+        '"zero-crossing.rate.v1' "$body"
+
+    # V2.4: an Arrow stream carries one schema, so several layers cannot share
+    # one. Directed at JSON rather than given an invented packaging.
+    status=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/analyze" \
+        -H 'Content-Type: application/json' \
+        -H 'Accept: application/vnd.apache.arrow.stream' -d "$multi")
+    check_status "POST /analyze refuses multi-layer Arrow (V2.4)" "406" "$status"
+
     # Concurrency. The service is stateless (C8) and libxkl-core measures zero
     # mutable globals, so heterogeneous requests running at once must give
     # byte-identical answers to the same requests run one at a time.

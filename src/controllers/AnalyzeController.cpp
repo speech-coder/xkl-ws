@@ -11,6 +11,7 @@
 #include "audio_decode.h"
 #include "digest.h"
 #include "resample.h"
+#include "planner.h"
 #include "span.h"
 
 using namespace drogon;
@@ -113,35 +114,17 @@ void AnalyzeController::analyze(
         callback(Fail(k400BadRequest, "analyses must be a non-empty array"));
         return;
     }
-    if (env["analyses"].size() != 1) {
-        // Honest about the milestone rather than silently analysing the first.
-        callback(Fail(k400BadRequest,
-                      "exactly one analysis is supported at this milestone",
-                      "dependency expansion and sharing arrive with the "
-                      "planner in M3"));
-        return;
-    }
-
-    const Json::Value& a = env["analyses"][0];
-    if (!a.isMember("type")) {
-        callback(Fail(k400BadRequest, "each analysis needs a type"));
-        return;
-    }
-    const std::string type = a["type"].asString();
-    const xkl::analysis::AnalyzerSpec* spec = registry_.Find(type);
-    if (spec == nullptr) {
-        callback(Fail(k400BadRequest, "unknown analyzer: " + type,
-                      "GET /capabilities lists what is available"));
-        return;
-    }
-
-    std::string perr;
-    xkl::analysis::ParamsPtr params =
-        spec->parse(a.isMember("params") ? a["params"] : Json::Value(Json::objectValue),
-                    &perr);
-    if (params == nullptr) {
-        callback(Fail(k400BadRequest, "invalid params for " + type, perr));
-        return;
+    std::vector<xkl::analysis::Request> requested;
+    for (const Json::Value& a : env["analyses"]) {
+        if (!a.isMember("type")) {
+            callback(Fail(k400BadRequest, "each analysis needs a type"));
+            return;
+        }
+        xkl::analysis::Request r;
+        r.type   = a["type"].asString();
+        r.params = a.isMember("params") ? a["params"]
+                                        : Json::Value(Json::objectValue);
+        requested.push_back(std::move(r));
     }
 
     const xkl::io::DecodeResult d = xkl::io::DecodeFile(path);
@@ -161,18 +144,6 @@ void AnalyzeController::analyze(
         return;
     }
 
-    xkl::analysis::SourceInfo src;
-    src.source_uri           = uri;
-    src.source_sha256        = xkl::io::Sha256File(path);
-    src.capture_rate_hz      = d.sample_rate_hz;
-    src.container            = xkl::io::ContainerName(d.container);
-    src.pcm_sample_rate      = rs.rate_hz;
-    src.pcm_duration_samples = static_cast<std::int64_t>(rs.samples.size());
-    src.pcm_sha256           = xkl::io::Sha256Bytes(
-        rs.samples.data(), rs.samples.size() * sizeof(std::int16_t));
-    src.resampler            = rs.resampler;
-
-    xkl::analysis::ArrowBufferSink sink(src);
     xkl::analysis::AnalysisCtx ctx;
     ctx.sample_rate_hz = rs.rate_hz;
     // Section 4.3: two request shapes, and times are milliseconds at the API
@@ -180,7 +151,28 @@ void AnalyzeController::analyze(
     // The server resolves to samples with one rounding rule and echoes the
     // result, so a client never derives frame indices from the ms it sent.
     const std::int64_t total = static_cast<std::int64_t>(rs.samples.size());
-    const std::int64_t context = spec->context_samples(*params, rs.rate_hz);
+
+    // Plan before analysing: dependency expansion decides the node set, and
+    // the span must be widened by the WIDEST context over that set, not by any
+    // one analyzer's. A narrower span would starve whichever node needs most.
+    xkl::analysis::SourceInfo src;
+    src.source_uri           = uri;
+    src.source_sha256        = xkl::io::Sha256File(path);
+    src.capture_rate_hz      = d.sample_rate_hz;
+    src.container            = xkl::io::ContainerName(d.container);
+    src.pcm_sample_rate      = rs.rate_hz;
+    src.pcm_duration_samples = total;
+    src.pcm_sha256           = xkl::io::Sha256Bytes(
+        rs.samples.data(), rs.samples.size() * sizeof(std::int16_t));
+    src.resampler            = rs.resampler;
+
+    const xkl::analysis::Plan plan = xkl::analysis::PlanRequest(
+        registry_, requested, src.pcm_sha256, rs.rate_hz);
+    if (!plan.ok()) {
+        callback(Fail(k400BadRequest, "cannot plan the request", plan.error));
+        return;
+    }
+    const std::int64_t context = plan.max_context;
 
     std::int64_t want_from = 0, want_to = 0;
     if (env.isMember("range")) {
@@ -216,14 +208,29 @@ void AnalyzeController::analyze(
     ctx.range_from     = rr.from;
     ctx.range_to       = rr.to;
 
-    std::string rerr;
-    if (!spec->run(ctx, *params, sink, &rerr)) {
-        callback(Fail(k500InternalServerError, "analysis failed", rerr));
-        return;
+    // One decode and one resample, shared by every node - which is the whole
+    // reason the planner exists (4.1).
+    std::vector<std::unique_ptr<xkl::analysis::ArrowBufferSink>> sinks;
+    for (const auto& node : plan.nodes) {
+        if (!node.emits_layer) continue;      // wave.pcm produces no rows
+        auto sink = std::make_unique<xkl::analysis::ArrowBufferSink>(src);
+        std::string rerr;
+        if (!node.spec->run(ctx, *node.params, *sink, &rerr)) {
+            callback(Fail(k500InternalServerError,
+                          "analysis failed for " + node.type, rerr));
+            return;
+        }
+        if (!sink->error().empty()) {
+            callback(Fail(k500InternalServerError,
+                          "could not encode " + node.type, sink->error()));
+            return;
+        }
+        sinks.push_back(std::move(sink));
     }
-    if (!sink.error().empty()) {
-        callback(Fail(k500InternalServerError, "could not encode result",
-                      sink.error()));
+    if (sinks.empty()) {
+        callback(Fail(k400BadRequest, "no analysis produced a layer",
+                      "wave.pcm emits none by design; the waveform travels by "
+                      "URL, not as rows"));
         return;
     }
 
@@ -231,15 +238,17 @@ void AnalyzeController::analyze(
     const std::string accept = req->getHeader("Accept");
     const bool wants_arrow = accept.find(kArrowStream) != std::string::npos;
 
-    // C11: the ETag is the thing that determines the bytes. A real
-    // content-addressed key arrives with the planner in M3; until then this is
-    // the PCM digest plus the layer id, which is honest about what it covers.
-    // C11: the ETag keys on what determines the bytes - which now includes
-    // the range, since a range-scoped result is a different response from a
-    // whole-file one. A real content-addressed key arrives with the planner.
+    // C11: the ETag keys on everything that determines the bytes - the signal,
+    // every layer produced, and the range. A range-scoped result is a
+    // different response from a whole-file one.
+    std::string etag_material = src.pcm_sha256;
+    for (const auto& sk : sinks) etag_material += "\x1f" + sk->spec().layer_id;
+    etag_material += "\x1f" + std::to_string(rr.from) + ":" +
+                     std::to_string(rr.to);
     const std::string etag =
-        "\"" + src.pcm_sha256.substr(0, 32) + "-" + sink.spec().layer_id +
-        "-" + std::to_string(rr.from) + ":" + std::to_string(rr.to) + "\"";
+        "\"" + xkl::io::Sha256Bytes(etag_material.data(),
+                                     etag_material.size()).substr(0, 32) + "\"";
+
     if (req->getHeader("If-None-Match") == etag) {
         auto resp = HttpResponse::newHttpResponse();
         resp->setStatusCode(k304NotModified);
@@ -249,27 +258,50 @@ void AnalyzeController::analyze(
     }
 
     if (wants_arrow) {
+        // An Arrow IPC stream carries exactly ONE schema (V2.0), and v2 layers
+        // have genuinely different column types - so several layers cannot
+        // share a stream without erasing types. V2.4 recommends one stream per
+        // layer and is explicit that bundling several is "a packaging problem,
+        // not a schema problem", which it leaves open.
+        //
+        // Rather than inventing a packaging here, a multi-layer request is
+        // directed at JSON, where each layer carries its content-addressed key.
+        // GET /results/{key} then serves one layer as one stream. That works
+        // under either side of V2.4.
+        if (sinks.size() != 1) {
+            callback(Fail(k406NotAcceptable,
+                          "an Arrow stream carries one layer",
+                          "this request produced " +
+                          std::to_string(sinks.size()) +
+                          "; request Accept: application/json, which lists "
+                          "each layer and its key"));
+            return;
+        }
         auto resp = HttpResponse::newHttpResponse();
         resp->setStatusCode(k200OK);
         resp->setContentTypeString(kArrowStream);
-        resp->setBody(sink.ipc());
+        resp->setBody(sinks[0]->ipc());
         resp->addHeader("ETag", etag);
         callback(resp);
         return;
     }
 
     // JSON. C13: inline only under the limit, and a 400 naming the offender
-    // otherwise - so the caller knows which layer to move to output.uri
-    // instead of having to guess.
-    const std::size_t inline_bytes =
-        sink.t0().size() * sizeof(std::int64_t) +
-        sink.values().size() * sizeof(std::int32_t);
+    // otherwise, so the caller knows which layer to move rather than guessing.
+    std::size_t inline_bytes = 0;
+    for (const auto& sk : sinks) {
+        inline_bytes += sk->t0().size() * sizeof(std::int64_t) +
+                        sk->values().size() * sizeof(std::int32_t);
+    }
     if (inline_bytes > kInlineBytesLimit) {
+        std::string detail;
+        for (const auto& sk : sinks) {
+            detail += sk->spec().layer_id + " (" +
+                      std::to_string(sk->frames_written()) + " frames) ";
+        }
         callback(Fail(k400BadRequest, "result too large to inline",
-                      sink.spec().layer_id + " is " +
-                      std::to_string(inline_bytes) + " bytes, limit " +
-                      std::to_string(kInlineBytesLimit) +
-                      "; request Accept: " + kArrowStream));
+                      detail + "total " + std::to_string(inline_bytes) +
+                      " bytes, limit " + std::to_string(kInlineBytesLimit)));
         return;
     }
 
@@ -283,26 +315,44 @@ void AnalyzeController::analyze(
         static_cast<Json::Int64>(src.pcm_duration_samples);
     manifest["pcm_sha256"]           = src.pcm_sha256;
     manifest["resampler"]            = src.resampler;
-    // Echoed so the client uses the server's resolution rather than its own.
     manifest["range_from_samples"]   = static_cast<Json::Int64>(rr.from);
     manifest["range_to_samples"]     = static_cast<Json::Int64>(rr.to);
 
-    Json::Value layer;
-    layer["layer_id"]       = sink.spec().layer_id;
-    layer["type"]           = sink.spec().type;
-    layer["dim"]            = sink.spec().dim;
-    layer["hop_samples"]    = static_cast<Json::Int64>(sink.spec().hop_samples);
-    layer["window_samples"] = static_cast<Json::Int64>(sink.spec().window_samples);
-    layer["frames"]         = static_cast<Json::Int64>(sink.frames_written());
-
-    Json::Value t0(Json::arrayValue), values(Json::arrayValue);
-    for (const auto v : sink.t0())     t0.append(static_cast<Json::Int64>(v));
-    for (const auto v : sink.values()) values.append(v);
-    layer["t0"]     = t0;
-    layer["values"] = values;
+    // The resolved plan, so a caller can see what its request expanded into -
+    // including the nodes it did not ask for but depends on.
+    Json::Value planned(Json::arrayValue);
+    for (const auto& node : plan.nodes) {
+        Json::Value n;
+        n["type"]        = node.type;
+        n["layer_id"]    = node.layer_id;
+        n["key"]         = node.key;
+        n["emits_layer"] = node.emits_layer;
+        planned.append(n);
+    }
+    manifest["plan"] = planned;
 
     Json::Value layers(Json::arrayValue);
-    layers.append(layer);
+    std::size_t si = 0;
+    for (const auto& node : plan.nodes) {
+        if (!node.emits_layer) continue;
+        const auto& sk = *sinks[si++];
+
+        Json::Value layer;
+        layer["layer_id"]       = sk.spec().layer_id;
+        layer["type"]           = sk.spec().type;
+        layer["key"]            = node.key;
+        layer["dim"]            = sk.spec().dim;
+        layer["hop_samples"]    = static_cast<Json::Int64>(sk.spec().hop_samples);
+        layer["window_samples"] = static_cast<Json::Int64>(sk.spec().window_samples);
+        layer["frames"]         = static_cast<Json::Int64>(sk.frames_written());
+
+        Json::Value t0(Json::arrayValue), values(Json::arrayValue);
+        for (const auto v : sk.t0())     t0.append(static_cast<Json::Int64>(v));
+        for (const auto v : sk.values()) values.append(v);
+        layer["t0"]     = t0;
+        layer["values"] = values;
+        layers.append(layer);
+    }
 
     Json::Value root;
     root["_manifest"] = manifest;

@@ -14,7 +14,11 @@
 
 #include <json/json.h>
 
+#include <sstream>
+#include <vector>
+
 #include "arrow_sink.h"
+#include "planner.h"
 #include "registry.h"
 #include "span.h"
 #include "csv_sink.h"
@@ -28,6 +32,50 @@ int main(int argc, char** argv) {
     // initialiser - see the note in registry.h.
     xkl::analysis::Registry registry;
     xkl::analysis::RegisterBuiltinAnalyzers(registry);
+
+    // Plan only: no file, no analysis. Lets the offline suite test dependency
+    // expansion, ordering and the content-addressed keys, which are core logic
+    // and should not be reachable only through a running service.
+    if (argc == 5 && std::string(argv[1]) == "--plan") {
+        const std::string source_key = argv[2];
+        const int rate = std::atoi(argv[3]);
+
+        Json::Value analyses;
+        Json::CharReaderBuilder rb;
+        std::string jerr;
+        std::istringstream in(argv[4]);
+        if (!Json::parseFromStream(rb, in, &analyses, &jerr) ||
+            !analyses.isArray()) {
+            std::fprintf(stderr, "analyses must be a JSON array: %s\n",
+                         jerr.c_str());
+            return 2;
+        }
+        std::vector<xkl::analysis::Request> requested;
+        for (const Json::Value& a : analyses) {
+            xkl::analysis::Request r;
+            r.type   = a["type"].asString();
+            r.params = a.isMember("params") ? a["params"]
+                                            : Json::Value(Json::objectValue);
+            requested.push_back(std::move(r));
+        }
+
+        const xkl::analysis::Plan plan = xkl::analysis::PlanRequest(
+            registry, requested, source_key, rate);
+        if (!plan.ok()) {
+            std::fprintf(stderr, "%s\n", plan.error.c_str());
+            return 1;
+        }
+        std::printf("order,type,layer_id,key,emits_layer\n");
+        int i = 0;
+        for (const auto& n : plan.nodes) {
+            std::printf("%d,%s,%s,%s,%s\n", i++, n.type.c_str(),
+                        n.layer_id.c_str(), n.key.c_str(),
+                        n.emits_layer ? "true" : "false");
+        }
+        std::printf("max_context,%lld\n",
+                    static_cast<long long>(plan.max_context));
+        return 0;
+    }
 
     if (argc == 2 && std::string(argv[1]) == "--capabilities") {
         Json::StreamWriterBuilder w;

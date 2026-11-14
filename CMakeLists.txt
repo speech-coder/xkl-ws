@@ -156,11 +156,13 @@ add_library(xkl-analysis STATIC
     src/analysis/arrow_sink.cpp
     src/analysis/csv_sink.cpp
     src/analysis/registry.cpp
+    src/analysis/planner.cpp
     src/analysis/analyzers/energy_spec.cpp
+    src/analysis/analyzers/zcr.cpp
     src/analysis/analyzers/energy.cpp
 )
 target_include_directories(xkl-analysis PUBLIC src/analysis src/analysis/analyzers)
-target_link_libraries(xkl-analysis PUBLIC Arrow::arrow_shared jsoncpp)
+target_link_libraries(xkl-analysis PUBLIC Arrow::arrow_shared jsoncpp xkl-io)
 target_include_directories(xkl-analysis PUBLIC /usr/include/jsoncpp)
 
 # Decode + analyse + emit: the M2 chain end to end, minus HTTP.
