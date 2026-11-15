@@ -55,89 +55,27 @@ void xkl_getform(XSPECTRO *spectro);
 int  xkl_getf0(int dftmag[], int npts, int samrat);
 
 /*
- * Defaults for spectro->params[], from the original application:
- * xkl/src/xkl_linux/xkl/xkl.c:219-235 (specParams[]). Not from lsp.h - the
- * two trees ship materially different values, and lsp.h's are what
- * src/core/xkl_core_config.c copied:
+ * The XSPECTRO setup recipe and the slice analysis used to live here. They now
+ * live in src/analysis/analyzers/xkl_spectrum.cpp, shared with
+ * POST /spectral-slice.
  *
- *      param            xkl.c   lsp.h
- *      F1 first CB cf     100     200
- *      F2 second CB cf    124     248
- *      B0 CB bw lowest     70     210
- *      B1 CB bw @1000     180     250
+ * The sharing is the point rather than tidiness. The golden fixtures
+ * (tests/python/test_golden_motif_slices.py) drive THIS binary to prove the
+ * port reproduces the Motif application exactly. If the service set XSPECTRO
+ * up even slightly differently - a different params[] default, a different
+ * sizfft rule - that proof would say nothing about the service. One recipe,
+ * one place, both callers.
  *
- * Reproducing the Motif readings requires the application's own values.
+ * A C shim, because this file is C and must stay C: it compiles against the
+ * K&R legacy headers.
  */
-static void set_default_params(XSPECTRO *sp)
-{
-    sp->params[NC] =  14;   /* # coefficients for LPC                    */
-    sp->params[FD] =   0;   /* first difference; pre-emphasis if = 100   */
-    sp->params[B0] =  70;   /* bandwidth of CB filter at lowest freq     */
-    sp->params[B1] = 180;   /* bandwidth of CB filter at 1000 Hz         */
-    sp->params[BS] = 300;   /* bandwidth of smoothed spectrum filter     */
-    sp->params[F1] = 100;   /* centre frequency of first CB filter       */
-    sp->params[F2] = 124;   /* centre frequency of second CB filter      */
-    sp->params[FL] = 700;   /* freq at which CB goes from linear to log  */
-    sp->params[SG] = 450;   /* spectrum gain in dB times 10              */
-    sp->params[NW] =   1;   /* use window if = 1                         */
-    sp->params[SD] = 512;   /* size of DFT                               */
-    sp->params[KN] =  10;   /* ms either side of cursor averaged         */
-}
-
-/*
- * Initialise exactly as dofltr() does (xklspec.c:420-444) - the only record of
- * how quickspec expects to be set up:
- *
- *     sizwin   = winsize
- *     sizfft   = params[SD]
- *     nsdftmag = sizfft / 2
- *     require sizwin <= sizfft
- *     quickspec(spectro, &iwave[cursor - sizwin/2])
- */
-/*
- * The DFT size must cover the window, and the window is set in milliseconds
- * against the file's own rate - so sizfft has to scale with the sample rate,
- * not sit at a constant.
- *
- * 25.6 ms is 256 samples at 10 kHz, 410 at 16 kHz, and 1129 at 44.1 kHz, so
- * a fixed DFT size cannot serve all three.
- *
- * xkl.c's specParams caps SD at 512. An earlier version of this comment called
- * that cap stale, on the grounds that xspec_util.h:109 raised NPMAX "to
- * support larger DFT sizes (up to 4096)" and xklspec.c's RCS log carries
- * "2002-06-13 tiede: support 4096 point FFT". THAT WAS WRONG. The cap is
- * load-bearing: above sizfft 512 the SPECTROGRAM path in quickspec read
- * nstart[NFMAX] out of bounds - see the PORT FIX note in
- * legacy/xkl/xklspec_analysis.c. 512 is exactly the largest value that kept it
- * in bounds, which is presumably why it is the cap.
- *
- * With that fixed and NFMAX raised, 4096 is the real ceiling, and it is
- * structural: hamm[4096], nfr[4096], and dftmag[8448] sized for "2*sizfft
- * (max 2*4096=8192, inclusive)".
- */
-static int next_pow2_at_least(int n) {
-    int v = 256;                 /* the smallest the legacy paths ever use */
-    while (v < n && v < 4096) v <<= 1;
-    return v;
-}
-
-static int qs_setup(XSPECTRO *sp, int type, int sizwin, float rate)
-{
-    set_default_params(sp);
-    sp->spers     = rate;
-    sp->sizwin    = sizwin;
-    sp->sizfft    = next_pow2_at_least(sizwin);
-    sp->type_spec = type;
-    sp->nsdftmag  = sp->sizfft / 2;
-    if (sp->sizwin > sp->sizfft) {
-        fprintf(stderr,
-                "window %d samples exceeds the 4096-point DFT ceiling "
-                "(%.1f ms at %.0f Hz); shorten the window or lower the rate\n",
-                sp->sizwin, sp->sizwin * 1000.0 / rate, (double) rate);
-        return 0;
-    }
-    return 1;
-}
+extern int xkl_slice_c(const short *samples, long long total_frames,
+                       int sample_rate_hz, long long centre_sample,
+                       double window_ms, const char *representation,
+                       float *spectrum_out, int spectrum_cap, int *lenfltr_out,
+                       int *f0_out, int *rms_out,
+                       int *formant_hz_out, int *formant_amp_out,
+                       int *nformants_out, char *error_out, int error_cap);
 
 /*
  * Legacy spectral representation types. lsp.h names three; lspfbank.c defines
@@ -260,80 +198,49 @@ static void usage(const char *argv0)
  */
 static int run_slice(int argc, char **argv)
 {
-    XSPECTRO *sp;
     short *wave;
     float rate = 0.0f;
     double t_ms, window_ms = 25.6;
-    int numSamples = 0, sizwin, cursor, firstsamp, i, f0, type = SPECTROGRAM;
+    int numSamples = 0, cursor, i;
     const char *rep = (argc > 5) ? argv[5] : "smoothed";
+
+    float spectrum[4096];
+    int   lenfltr = 0, f0 = 0, rms = 0, nformants = 0;
+    int   fhz[16], famp[16];
+    char  err[256];
 
     if (argc < 4) { usage(argv[0]); return 2; }
     t_ms = atof(argv[3]);
     if (argc > 4) window_ms = atof(argv[4]);
-
-    if      (strcmp(rep, "smoothed") == 0) type = SPECTROGRAM;
-    else if (strcmp(rep, "critband") == 0) type = CRIT_BAND;
-    else if (strcmp(rep, "lpc")      == 0) type = LPC_SPECT;
-    else if (strcmp(rep, "dft")      == 0) type = DFT_MAG;
-    else { fprintf(stderr, "unknown representation: %s\n", rep); return 2; }
 
     wave = getWavWaveform(argv[1], &rate, &numSamples, 0);
     if (wave == NULL) {
         fprintf(stderr, "could not read waveform: %s\n", argv[1]);
         return 1;
     }
-
-    sizwin = (int) (window_ms * rate / 1000.0 + 0.5);
     cursor = (int) (t_ms * rate / 1000.0 + 0.5);
 
-    /* 585 KB. Never on the stack. */
-    sp = (XSPECTRO *) calloc(1, sizeof *sp);
-    if (sp == NULL) { fprintf(stderr, "out of memory\n"); free(wave); return 1; }
-
-    if (!qs_setup(sp, type, sizwin, rate)) { free(sp); free(wave); return 2; }
-
-    firstsamp = cursor - sizwin / 2;
-    if (firstsamp < 0 || firstsamp + sizwin > numSamples) {
-        fprintf(stderr, "cursor %d too close to an end for a %d-sample window\n",
-                cursor, sizwin);
-        free(sp); free(wave); return 2;
+    if (!xkl_slice_c(wave, (long long) numSamples, (int) rate,
+                     (long long) cursor, window_ms, rep,
+                     spectrum, 4096, &lenfltr, &f0, &rms,
+                     fhz, famp, &nformants, err, sizeof err)) {
+        fprintf(stderr, "%s\n", err);
+        free(wave);
+        return 2;
     }
 
-    fprintf(stderr,
-            "%s: %d samples @ %.0f Hz, rep=%s t=%.2f ms (sample %d) "
-            "sizwin=%d (%.2f ms) sizfft=%d\n",
-            argv[1], numSamples, rate, rep, t_ms, cursor,
-            sizwin, sizwin * 1000.0 / rate, sp->sizfft);
-
-    /*
-     * f0 comes from the DFT spectrum, not from the displayed representation.
-     * xklspec.c computes it only in the `option == 'd'` branch (line 654), and
-     * the UI's "Smoothed spectrum + DFT" mode ('S', line 340) runs savdft()
-     * over the *same* window before dofltr() - which is why the fixture
-     * records both dft_window_ms and smoothed_window_ms, at the same value.
-     *
-     * So: analyse twice over one window. DFT_MAG for f0, then the requested
-     * representation for the peak list and RMS.
-     */
-    sp->type_spec = DFT_MAG;
-    xkl_quickspec(sp, &wave[firstsamp]);
-    f0 = xkl_getf0(sp->fltr, sp->sizfft, (int) sp->spers);
-
-    sp->type_spec = type;
-    xkl_quickspec(sp, &wave[firstsamp]);
-    xkl_getform(sp);
+    fprintf(stderr, "%s: %d samples @ %.0f Hz, rep=%s t=%.2f ms (sample %d)\n",
+            argv[1], numSamples, rate, rep, t_ms, cursor);
 
     printf("t_ms,%.2f\n", t_ms);
     printf("f0_hz,%d\n", f0);
-    printf("rms_db,%d\n", sp->fltr[sp->lenfltr] / 10);
+    printf("rms_db,%d\n", rms);
     printf("index,freq_hz,amp,hidden\n");
-    for (i = 0; i < sp->nforfreq; i++)
+    for (i = 0; i < nformants; i++)
         printf("%d,%d,%d,%s\n", i,
-               sp->forfreq[i] < 0 ? -sp->forfreq[i] : sp->forfreq[i],
-               sp->foramp[i] / 10,
-               sp->forfreq[i] < 0 ? "true" : "false");
+               fhz[i] < 0 ? -fhz[i] : fhz[i], famp[i],
+               fhz[i] < 0 ? "true" : "false");
 
-    free(sp);
     free(wave);
     return 0;
 }

@@ -28,11 +28,26 @@
 
 namespace xkl::analysis {
 
+// How a layer's values are carried.
+//
+// Section 1.5 draws the line: "layers where precision IS the measurement -
+// f0, energy, formants, lpc.coef, slice.spectrum - stay float32. Only
+// rendered spectrograms use quantized blob." The stored spectrogram is a
+// display artifact; a measurement always recomputes from wave.pcm at full
+// precision, which is what POST /spectral-slice is for.
+//
+// Note V2.2's layer table disagrees for two rows - it gives spectrum-slice
+// int16 and energy int32. Section 1.5 is the later and reasoned statement and
+// wins for the slice, whose whole purpose is full precision. Recorded here
+// rather than silently resolved.
+enum class ValueType { Int32, Float32 };
+
 // What a layer is, before any of its frames arrive.
 struct LayerSpec {
     std::string layer_id;      // e.g. "energy.rms.v1"
     std::string type;          // e.g. "energy"
     int         dim = 1;       // values per frame; 1 for scalar layers
+    ValueType   value_type = ValueType::Int32;
     std::int64_t hop_samples = 0;   // grid spacing; 0 for a single slice
     std::int64_t window_samples = 0;
 };
@@ -58,9 +73,12 @@ public:
     virtual void BeginLayer(const LayerSpec& spec) = 0;
 
     // One frame. `values` has exactly spec.dim entries. t0 is the frame's
-    // centre in canonical samples.
+    // centre in canonical samples. Call the overload matching the layer's
+    // declared value_type; a sink rejects the other.
     virtual void EmitFrame(std::int64_t t0_samples,
                            const std::int32_t* values, int dim) = 0;
+    virtual void EmitFrame(std::int64_t t0_samples,
+                           const float* values, int dim) = 0;
 
     virtual void EndLayer() = 0;
 };
@@ -76,6 +94,9 @@ public:
         for (auto* s : sinks_) s->BeginLayer(spec);
     }
     void EmitFrame(std::int64_t t0, const std::int32_t* v, int dim) override {
+        for (auto* s : sinks_) s->EmitFrame(t0, v, dim);
+    }
+    void EmitFrame(std::int64_t t0, const float* v, int dim) override {
         for (auto* s : sinks_) s->EmitFrame(t0, v, dim);
     }
     void EndLayer() override {

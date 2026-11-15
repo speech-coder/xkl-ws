@@ -9,8 +9,13 @@ The chain the project is building:
 
 ```
 legacy algorithm  →  our port  →  Arrow emit  →  HTTP stream  →  client
-    ✅ runs         ✅ verified    ✅ proven      ❌ not built    ✅ proven
+    ✅ runs         ✅ verified    ✅ proven      ✅ built        ✅ proven
 ```
+
+**The chain is closed.** `POST /spectral-slice` reproduces all five Motif
+readings over HTTP, and the setup recipe is shared with `characterize` on
+purpose — the golden fixtures drive that binary, so if the service set
+`XSPECTRO` up differently the fixtures would prove nothing about the service.
 
 **The port reproduces the Motif application exactly.** All five readings in
 `tests/fixtures/golden-motif-xkl.json` — f0, RMS, every peak frequency,

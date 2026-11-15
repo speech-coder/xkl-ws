@@ -136,6 +136,9 @@ target_link_libraries(decode_probe PRIVATE xkl-io)
 # Concurrency regression for the resampler. Must be C++: every resample_probe
 # run is a separate process, so the Python suite cannot exercise shared
 # in-process state at all.
+add_executable(cache_test tests/cache-test.cpp)
+target_link_libraries(cache_test PRIVATE xkl-analysis Threads::Threads)
+
 add_executable(resample_determinism tests/resample-determinism.cpp)
 target_link_libraries(resample_determinism PRIVATE xkl-io Threads::Threads)
 
@@ -157,12 +160,14 @@ add_library(xkl-analysis STATIC
     src/analysis/csv_sink.cpp
     src/analysis/registry.cpp
     src/analysis/planner.cpp
+    src/analysis/kv_cache.cpp
     src/analysis/analyzers/energy_spec.cpp
     src/analysis/analyzers/zcr.cpp
+    src/analysis/analyzers/xkl_spectrum.cpp
     src/analysis/analyzers/energy.cpp
 )
-target_include_directories(xkl-analysis PUBLIC src/analysis src/analysis/analyzers)
-target_link_libraries(xkl-analysis PUBLIC Arrow::arrow_shared jsoncpp xkl-io)
+target_include_directories(xkl-analysis PUBLIC src/analysis src/analysis/analyzers legacy/xkl)
+target_link_libraries(xkl-analysis PUBLIC Arrow::arrow_shared jsoncpp xkl-io xkl-core)
 target_include_directories(xkl-analysis PUBLIC /usr/include/jsoncpp)
 
 # Decode + analyse + emit: the M2 chain end to end, minus HTTP.
@@ -171,7 +176,7 @@ target_link_libraries(analyze_probe PRIVATE xkl-analysis xkl-io jsoncpp)
 
 # characterize drives BOTH trees - that is its job.
 add_executable(characterize tests/characterize.c)
-target_link_libraries(characterize PRIVATE xkl-core xkl-lspecto-reference)
+target_link_libraries(characterize PRIVATE xkl-analysis xkl-core xkl-lspecto-reference)
 target_compile_options(characterize PRIVATE -std=gnu89 -Wno-unused-result)
 
 # Tree equivalence: the xkl analysis functions against their lspecto

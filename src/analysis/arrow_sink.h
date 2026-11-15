@@ -27,6 +27,8 @@ public:
     void BeginLayer(const LayerSpec& spec) override;
     void EmitFrame(std::int64_t t0_samples,
                    const std::int32_t* values, int dim) override;
+    void EmitFrame(std::int64_t t0_samples,
+                   const float* values, int dim) override;
     void EndLayer() override;
 
     const std::string& error() const;
@@ -55,6 +57,8 @@ public:
     void BeginLayer(const LayerSpec& spec) override;
     void EmitFrame(std::int64_t t0_samples,
                    const std::int32_t* values, int dim) override;
+    void EmitFrame(std::int64_t t0_samples,
+                   const float* values, int dim) override;
     void EndLayer() override;
 
     // Empty until something fails; the sink never throws at an analyzer.

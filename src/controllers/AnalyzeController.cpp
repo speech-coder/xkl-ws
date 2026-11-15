@@ -3,6 +3,7 @@
 #include <json/json.h>
 
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -11,6 +12,7 @@
 #include "audio_decode.h"
 #include "digest.h"
 #include "resample.h"
+#include "analyzers/xkl_spectrum.h"
 #include "planner.h"
 #include "span.h"
 
@@ -70,6 +72,214 @@ bool PathFromFileUri(const std::string& uri, std::string* path,
 
 AnalyzeController::AnalyzeController() {
     xkl::analysis::RegisterBuiltinAnalyzers(registry_);
+    // Budgets and TTL move to config with the rest of `limits`. PCM gets the
+    // larger share because it is both bigger and more expensive to rebuild.
+    pcm_    = std::make_unique<xkl::analysis::InProcessCache>(
+                  512u << 20, 900, 16);   // 512 MiB, 15 min
+    layers_ = std::make_unique<xkl::analysis::InProcessCache>(
+                  128u << 20, 900, 16);   // 128 MiB, 15 min
+}
+
+
+bool AnalyzeController::LoadPcm(const std::string& path,
+                                const std::string& source_sha, int want_rate,
+                                std::string* container, int* capture_rate,
+                                int* pcm_rate, std::string* resampler,
+                                std::string* pcm_sha,
+                                std::vector<std::int16_t>* pcm,
+                                std::string* error) {
+    // Keyed by what determines the result: the source bytes and the target
+    // rate. Never the path or mtime - two names for one content must hit the
+    // same entry, and changed content must miss.
+    const std::string key = "pcm:" + source_sha + ":" + std::to_string(want_rate);
+
+    std::string cached;
+    if (pcm_->Get(key, &cached)) {
+        // "container\ncapture\nrate\nresampler\npcm_sha\n" then samples.
+        std::size_t pos = 0;
+        auto field = [&] {
+            const std::size_t nl = cached.find('\n', pos);
+            std::string f = cached.substr(pos, nl - pos);
+            pos = nl + 1;
+            return f;
+        };
+        *container     = field();
+        *capture_rate  = std::stoi(field());
+        *pcm_rate      = std::stoi(field());
+        *resampler     = field();
+        *pcm_sha       = field();
+        const std::size_t nbytes = cached.size() - pos;
+        pcm->resize(nbytes / sizeof(std::int16_t));
+        std::memcpy(pcm->data(), cached.data() + pos, nbytes);
+        return true;
+    }
+
+    const xkl::io::DecodeResult d = xkl::io::DecodeFile(path);
+    if (!d.ok) { *error = d.error; return false; }
+
+    const int target = (want_rate > 0) ? want_rate : d.sample_rate_hz;
+    const xkl::io::ResampleResult rs = xkl::io::Resample(
+        d.samples.data(), d.frames, d.sample_rate_hz, target);
+    if (!rs.ok) { *error = rs.error; return false; }
+
+    *container    = xkl::io::ContainerName(d.container);
+    *capture_rate = d.sample_rate_hz;
+    *pcm_rate     = rs.rate_hz;
+    *resampler    = rs.resampler;
+    *pcm          = rs.samples;
+    // Carried in the cache rather than recomputed on every hit: it is derived
+    // entirely from bytes the cache already holds.
+    *pcm_sha      = xkl::io::Sha256Bytes(
+        pcm->data(), pcm->size() * sizeof(std::int16_t));
+
+    std::string blob = *container + "\n" + std::to_string(*capture_rate) +
+                       "\n" + std::to_string(*pcm_rate) + "\n" + *resampler +
+                       "\n" + *pcm_sha + "\n";
+    blob.append(reinterpret_cast<const char*>(pcm->data()),
+                pcm->size() * sizeof(std::int16_t));
+    pcm_->Put(key, std::move(blob));
+    return true;
+}
+
+void AnalyzeController::spectralSlice(
+    const HttpRequestPtr &req,
+    std::function<void(const HttpResponsePtr &)> &&callback)
+{
+    const auto body = req->getJsonObject();
+    if (body == nullptr) {
+        callback(Fail(k400BadRequest, "body must be JSON"));
+        return;
+    }
+    const Json::Value& env = *body;
+
+    if (!env.isMember("source") || !env["source"].isMember("uri")) {
+        callback(Fail(k400BadRequest, "source.uri is required"));
+        return;
+    }
+    const std::string uri = env["source"]["uri"].asString();
+    if (uri.rfind("file://", 0) == 0 && !PeerIsLoopback(req)) {
+        callback(Fail(k403Forbidden, "file:// is permitted from loopback only",
+                      "peer " + req->peerAddr().toIp()));
+        return;
+    }
+    std::string path, err;
+    if (!PathFromFileUri(uri, &path, &err)) {
+        callback(Fail(k400BadRequest, "unsupported source.uri", err));
+        return;
+    }
+
+    if (!env.isMember("t0_ms") || !env["t0_ms"].isNumeric()) {
+        callback(Fail(k400BadRequest, "t0_ms is required",
+                      "the slice is one frame centred at an exact time, not a "
+                      "range (4.3)"));
+        return;
+    }
+    const double t0_ms = env["t0_ms"].asDouble();
+    const double window_ms =
+        env.isMember("window_ms") && env["window_ms"].isNumeric()
+            ? env["window_ms"].asDouble() : 25.6;
+
+    xkl::analysis::Representation rep = xkl::analysis::Representation::Smoothed;
+    if (env.isMember("representation")) {
+        if (!xkl::analysis::ParseRepresentation(
+                env["representation"].asString(), &rep)) {
+            callback(Fail(k400BadRequest, "unknown representation",
+                          "one of: smoothed, critband, lpc, dft"));
+            return;
+        }
+    }
+
+    // Same PCM cache as /analyze: a UI scrubbing a cursor issues a slice per
+    // move over one file, which is precisely the case section 5 says to cache
+    // aggressively for.
+    const std::string source_sha = xkl::io::Sha256File(path);
+    const int want_rate = env["source"].isMember("resample_to")
+                              ? env["source"]["resample_to"].asInt() : 0;
+    std::string cached, container_name, resampler_used, pcm_sha;
+    int capture_rate = 0, pcm_rate = 0;
+    std::vector<std::int16_t> pcm;
+
+    if (!LoadPcm(path, source_sha, want_rate, &container_name, &capture_rate,
+                 &pcm_rate, &resampler_used, &pcm_sha, &pcm, &err)) {
+        callback(Fail(k400BadRequest, "cannot prepare audio", err));
+        return;
+    }
+
+    const std::int64_t centre =
+        xkl::analysis::MsToSamples(t0_ms, pcm_rate);
+    const xkl::analysis::SliceResult sl = xkl::analysis::AnalyseSlice(
+        pcm.data(), static_cast<std::int64_t>(pcm.size()), pcm_rate,
+        centre, window_ms, rep);
+    if (!sl.ok) {
+        callback(Fail(k400BadRequest, "cannot analyse that slice", sl.error));
+        return;
+    }
+
+    Json::Value manifest;
+    manifest["source_uri"]      = uri;
+    manifest["source_sha256"]   = source_sha;
+    manifest["container"]       = container_name;
+    manifest["capture_rate_hz"] = capture_rate;
+    manifest["pcm_sample_rate"] = pcm_rate;
+    manifest["pcm_sha256"]      = pcm_sha;
+    manifest["resampler"]       = resampler_used;
+    manifest["representation"]  = xkl::analysis::RepresentationName(rep);
+    // 4.3: the resolved sample is echoed, so a client never derives it from
+    // the milliseconds it sent.
+    manifest["t0_samples"]      = static_cast<Json::Int64>(centre);
+    manifest["window_samples"]  = sl.sizwin;
+    manifest["dft_samples"]     = sl.sizfft;
+
+    Json::Value spectrum(Json::arrayValue);
+    for (const float v : sl.spectrum) spectrum.append(v);
+
+    // f0 = 0 is a real reading (unvoiced), not a null.
+    Json::Value peaks(Json::arrayValue);
+    for (std::size_t i = 0; i < sl.formant_hz.size(); ++i) {
+        Json::Value pk;
+        const int f = sl.formant_hz[i];
+        // A negative frequency marks a HIDDEN formant - inferred from the
+        // derivative rather than located as a peak, rendered "*" in the Motif
+        // UI. The magnitude is the estimate either way.
+        pk["freq_hz"] = f < 0 ? -f : f;
+        pk["amp"]     = sl.formant_amp[i];
+        pk["hidden"]  = f < 0;
+        peaks.append(pk);
+    }
+
+    Json::Value root;
+    root["_manifest"] = manifest;
+    root["f0_hz"]     = sl.f0_hz;
+    root["rms_db"]    = sl.rms_db;
+    root["peaks"]     = peaks;
+    root["spectrum"]  = spectrum;
+
+    callback(HttpResponse::newHttpJsonResponse(root));
+}
+
+void AnalyzeController::results(
+    const HttpRequestPtr &req,
+    std::function<void(const HttpResponsePtr &)> &&callback,
+    std::string key)
+{
+    (void)req;
+    std::string ipc;
+    if (!layers_->Get("layer:" + key, &ipc)) {
+        callback(Fail(k404NotFound, "no result for that key",
+                      "results are cached, not persisted; POST /analyze again "
+                      "to recompute - the key is deterministic, so it will be "
+                      "the same key"));
+        return;
+    }
+    auto resp = HttpResponse::newHttpResponse();
+    resp->setStatusCode(k200OK);
+    resp->setContentTypeString(kArrowStream);
+    resp->setBody(ipc);
+    // 4.2: the key is derived from everything that determines the bytes, so
+    // this response can never become stale.
+    resp->addHeader("Cache-Control", "public, max-age=31536000, immutable");
+    resp->addHeader("ETag", "\"" + key + "\"");
+    callback(resp);
 }
 
 void AnalyzeController::capabilities(
@@ -127,47 +337,45 @@ void AnalyzeController::analyze(
         requested.push_back(std::move(r));
     }
 
-    const xkl::io::DecodeResult d = xkl::io::DecodeFile(path);
-    if (!d.ok) {
-        callback(Fail(k400BadRequest, "cannot decode source", d.error));
+    const std::string source_sha = xkl::io::Sha256File(path);
+    if (source_sha.empty()) {
+        callback(Fail(k400BadRequest, "cannot read source", path));
+        return;
+    }
+    const int want_rate = env["source"].isMember("resample_to")
+                              ? env["source"]["resample_to"].asInt()
+                              : 0;   // 0 = native (C16)
+
+    // Cached PCM is keyed by what determines it: the source bytes and the
+    // target rate. Never by path or mtime - two names for the same content
+    // must hit the same entry, and a file whose contents changed must miss.
+    std::string container_name, resampler_used, pcm_sha;
+    int capture_rate = 0, pcm_rate = 0;
+    std::vector<std::int16_t> pcm;
+    std::string load_err;
+    if (!LoadPcm(path, source_sha, want_rate, &container_name, &capture_rate,
+                 &pcm_rate, &resampler_used, &pcm_sha, &pcm, &load_err)) {
+        callback(Fail(k400BadRequest, "cannot prepare audio", load_err));
         return;
     }
 
-    // C16: native rate unless resample_to is given.
-    const int target = env["source"].isMember("resample_to")
-                           ? env["source"]["resample_to"].asInt()
-                           : d.sample_rate_hz;
-    const xkl::io::ResampleResult rs =
-        xkl::io::Resample(d.samples.data(), d.frames, d.sample_rate_hz, target);
-    if (!rs.ok) {
-        callback(Fail(k400BadRequest, "cannot resample", rs.error));
-        return;
-    }
-
-    xkl::analysis::AnalysisCtx ctx;
-    ctx.sample_rate_hz = rs.rate_hz;
-    // Section 4.3: two request shapes, and times are milliseconds at the API
-    // boundary because a client cannot know the canonical rate before it asks.
-    // The server resolves to samples with one rounding rule and echoes the
-    // result, so a client never derives frame indices from the ms it sent.
-    const std::int64_t total = static_cast<std::int64_t>(rs.samples.size());
+    const std::int64_t total = static_cast<std::int64_t>(pcm.size());
 
     // Plan before analysing: dependency expansion decides the node set, and
     // the span must be widened by the WIDEST context over that set, not by any
     // one analyzer's. A narrower span would starve whichever node needs most.
     xkl::analysis::SourceInfo src;
     src.source_uri           = uri;
-    src.source_sha256        = xkl::io::Sha256File(path);
-    src.capture_rate_hz      = d.sample_rate_hz;
-    src.container            = xkl::io::ContainerName(d.container);
-    src.pcm_sample_rate      = rs.rate_hz;
+    src.source_sha256        = source_sha;
+    src.capture_rate_hz      = capture_rate;
+    src.container            = container_name;
+    src.pcm_sample_rate      = pcm_rate;
     src.pcm_duration_samples = total;
-    src.pcm_sha256           = xkl::io::Sha256Bytes(
-        rs.samples.data(), rs.samples.size() * sizeof(std::int16_t));
-    src.resampler            = rs.resampler;
+    src.pcm_sha256           = pcm_sha;
+    src.resampler            = resampler_used;
 
     const xkl::analysis::Plan plan = xkl::analysis::PlanRequest(
-        registry_, requested, src.pcm_sha256, rs.rate_hz);
+        registry_, requested, src.pcm_sha256, pcm_rate);
     if (!plan.ok()) {
         callback(Fail(k400BadRequest, "cannot plan the request", plan.error));
         return;
@@ -183,7 +391,7 @@ void AnalyzeController::analyze(
                 return;
             }
             want_from = xkl::analysis::MsToSamples(rg["t0_ms"].asDouble(),
-                                                   rs.rate_hz);
+                                                   pcm_rate);
         }
         if (rg.isMember("t1_ms")) {
             if (!rg["t1_ms"].isNumeric()) {
@@ -191,7 +399,7 @@ void AnalyzeController::analyze(
                 return;
             }
             want_to = xkl::analysis::MsToSamples(rg["t1_ms"].asDouble(),
-                                                 rs.rate_hz);
+                                                 pcm_rate);
         }
         if (want_to > 0 && want_to <= want_from) {
             callback(Fail(k400BadRequest, "range.t1_ms must exceed t0_ms"));
@@ -201,7 +409,9 @@ void AnalyzeController::analyze(
     const xkl::analysis::ResolvedRange rr =
         xkl::analysis::ResolveRange(want_from, want_to, total, context);
 
-    ctx.samples        = rs.samples.data() + rr.span_first;
+    xkl::analysis::AnalysisCtx ctx;
+    ctx.sample_rate_hz = pcm_rate;
+    ctx.samples        = pcm.data() + rr.span_first;
     ctx.frames         = rr.span_frames;
     ctx.first_sample   = rr.span_first;
     ctx.total_frames   = total;
@@ -225,6 +435,9 @@ void AnalyzeController::analyze(
                           "could not encode " + node.type, sink->error()));
             return;
         }
+        // Immutable by construction: the key covers the signal, the analyzer,
+        // its params and its dependencies. GET /results/{key} serves this.
+        layers_->Put("layer:" + node.key, sink->ipc());
         sinks.push_back(std::move(sink));
     }
     if (sinks.empty()) {

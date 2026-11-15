@@ -28,6 +28,17 @@ void CsvLayerSink::EmitFrame(std::int64_t t0_samples,
     std::fprintf(fp_, "\n");
 }
 
+void CsvLayerSink::EmitFrame(std::int64_t t0_samples,
+                             const float* values, int dim) {
+    if (fp_ == nullptr || !error_.empty()) return;
+    if (dim != dim_) { error_ = "frame dim does not match layer dim"; return; }
+    std::fprintf(fp_, "%lld", static_cast<long long>(t0_samples));
+    // %.9g round-trips float exactly, so the CSV and the Arrow carry the same
+    // numbers and can still be compared value by value.
+    for (int d = 0; d < dim; ++d) std::fprintf(fp_, ",%.9g", values[d]);
+    std::fprintf(fp_, "\n");
+}
+
 void CsvLayerSink::EndLayer() {
     if (fp_ != nullptr) { std::fclose(fp_); fp_ = nullptr; }
 }

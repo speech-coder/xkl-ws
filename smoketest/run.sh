@@ -174,6 +174,80 @@ if [ -f "$WAVEFORM" ]; then
         -H 'Accept: application/vnd.apache.arrow.stream' -d "$multi")
     check_status "POST /analyze refuses multi-layer Arrow (V2.4)" "406" "$status"
 
+    # POST /spectral-slice against a golden Motif reading.
+    #
+    # This is the check that ties the HTTP surface to the reference data: the
+    # values below are transcribed from a screenshot of the Motif application
+    # (tests/fixtures/golden-motif-xkl.json, t = 836.94 ms), and the offline
+    # suite proves all five readings. If this passes, the service reproduces
+    # the original application over HTTP.
+    #
+    # It needs the 16 kHz reference file specifically, not $WAVEFORM.
+    GOLDEN="${GOLDEN:-$HOME/xkl/src/xkl_linux/WAVEFORMS/xkl-caldo-ghiaccio.wav}"
+    if [ -f "$GOLDEN" ]; then
+        slice_body="{\"source\":{\"uri\":\"file://$GOLDEN\"},\"t0_ms\":836.94,\"window_ms\":25.6,\"representation\":\"smoothed\"}"
+        resp=$(curl -s -w '\n%{http_code}' -X POST "$BASE_URL/spectral-slice" \
+            -H 'Content-Type: application/json' -d "$slice_body")
+        status=$(printf '%s' "$resp" | tail -n1)
+        body=$(printf '%s' "$resp" | sed '$d')
+        check_status   "POST /spectral-slice" "200" "$status"
+        # f0 0 is a REAL reading here - unvoiced, not a missing value.
+        check_contains "slice f0 matches the Motif reading"  '"f0_hz":0' "$body"
+        check_contains "slice rms matches the Motif reading" '"rms_db":65' "$body"
+        # A hidden formant: inferred from the derivative, rendered "*" in the UI.
+        # jsoncpp emits object keys alphabetically, hence amp before freq_hz.
+        check_contains "slice reports the hidden formant at 2233 Hz" \
+            '"amp":54,"freq_hz":2233,"hidden":true' "$body"
+        check_contains "slice echoes the resolved sample (4.3)" \
+            '"t0_samples":13391' "$body"
+
+        status=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/spectral-slice" \
+            -H 'Content-Type: application/json' \
+            -d "{\"source\":{\"uri\":\"file://$GOLDEN\"},\"t0_ms\":836.94,\"representation\":\"nosuch\"}")
+        check_status "POST /spectral-slice rejects an unknown representation" "400" "$status"
+
+        status=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/spectral-slice" \
+            -H 'Content-Type: application/json' \
+            -d "{\"source\":{\"uri\":\"file://$GOLDEN\"}}")
+        check_status "POST /spectral-slice requires t0_ms" "400" "$status"
+    else
+        echo "SKIP  POST /spectral-slice - no reference waveform at $GOLDEN"
+    fi
+
+    # Cache and GET /results/{key}. Each layer is one Arrow stream at its own
+    # URL, which is how a multi-layer request gets Arrow without inventing a
+    # packaging for several layers in one response (V2.4 is open on that).
+    key=$(curl -s -X POST "$BASE_URL/analyze" -H 'Content-Type: application/json' \
+        -d "$multi" | sed 's/.*"layers":\[{//' | tr ',' '\n' \
+        | grep '"key"' | head -1 | cut -d'"' -f4)
+    if [ -n "$key" ]; then
+        hdrs=$(curl -s -D - -o /dev/null "$BASE_URL/results/$key")
+        check_contains "GET /results serves an Arrow stream" \
+            "application/vnd.apache.arrow.stream" "$(printf '%s' "$hdrs" | tr -d '\r')"
+        # 4.2: the key is derived from everything that determines the bytes, so
+        # the response can never go stale.
+        check_contains "GET /results is immutable (4.2)" \
+            "immutable" "$(printf '%s' "$hdrs" | tr -d '\r')"
+    else
+        echo "FAIL could not extract a layer key from the analyze response"
+        failures=$((failures + 1))
+    fi
+
+    status=$(curl -s -o /dev/null -w '%{http_code}' "$BASE_URL/results/0000000000")
+    check_status "GET /results with an unknown key" "404" "$status"
+
+    # The same request twice must give identical bytes whether or not it was
+    # served from cache - 4.6: the cache is an optimisation, never a
+    # correctness requirement.
+    a=$(curl -s -X POST "$BASE_URL/analyze" -H 'Content-Type: application/json' -d "$multi" | md5sum)
+    b=$(curl -s -X POST "$BASE_URL/analyze" -H 'Content-Type: application/json' -d "$multi" | md5sum)
+    if [ "$a" = "$b" ]; then
+        echo "OK   a cache hit returns the same bytes as a miss"
+    else
+        echo "FAIL cached response differs from the uncached one"
+        failures=$((failures + 1))
+    fi
+
     # Concurrency. The service is stateless (C8) and libxkl-core measures zero
     # mutable globals, so heterogeneous requests running at once must give
     # byte-identical answers to the same requests run one at a time.

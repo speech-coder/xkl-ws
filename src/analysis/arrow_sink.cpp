@@ -61,6 +61,18 @@ void ArrowLayerSink::EmitFrame(std::int64_t t0_samples,
     ++impl_->frames;
 }
 
+void ArrowLayerSink::EmitFrame(std::int64_t t0_samples,
+                               const float* values, int dim) {
+    // The file sink is the CLI probes' path and carries int32 layers only.
+    // Rejecting is better than converting: a float32 layer silently written as
+    // int32 would lose exactly the precision section 1.5 says such layers
+    // exist to keep.
+    (void)t0_samples; (void)values; (void)dim;
+    if (impl_->error.empty())
+        impl_->error = "this sink writes int32 layers; " +
+                       impl_->spec.layer_id + " declares float32";
+}
+
 void ArrowLayerSink::EndLayer() {
     if (!impl_->error.empty()) return;
 
@@ -94,6 +106,7 @@ void ArrowLayerSink::EndLayer() {
          "xkl.pcm.sample_rate", "xkl.pcm.encoding", "xkl.pcm.duration_samples",
          "xkl.pcm.sha256", "xkl.resampler",
          "xkl.layer.id", "xkl.layer.type", "xkl.layer.dim",
+         "xkl.layer.dtype",
          "xkl.layer.hop_samples", "xkl.layer.window_samples"},
         {"2",
          src.source_uri, src.source_sha256,
@@ -103,6 +116,7 @@ void ArrowLayerSink::EndLayer() {
          src.resampler,
          impl_->spec.layer_id, impl_->spec.type,
          std::to_string(impl_->spec.dim),
+         impl_->spec.value_type == ValueType::Float32 ? "float32" : "int32",
          std::to_string(impl_->spec.hop_samples),
          std::to_string(impl_->spec.window_samples)});
 
@@ -141,6 +155,7 @@ struct ArrowBufferSink::Impl {
     std::string ipc;
     std::vector<std::int64_t> t0;
     std::vector<std::int32_t> values;
+    std::vector<float>        fvalues;
 };
 
 ArrowBufferSink::ArrowBufferSink(SourceInfo source) : impl_(new Impl) {
@@ -169,6 +184,10 @@ void ArrowBufferSink::BeginLayer(const LayerSpec& spec) {
 void ArrowBufferSink::EmitFrame(std::int64_t t0_samples,
                                 const std::int32_t* values, int dim) {
     if (!impl_->error.empty()) return;
+    if (impl_->spec.value_type != ValueType::Int32) {
+        impl_->error = "layer declares float32 but int32 frames were emitted";
+        return;
+    }
     if (dim != impl_->spec.dim) {
         impl_->error = "frame dim does not match layer dim";
         return;
@@ -177,20 +196,69 @@ void ArrowBufferSink::EmitFrame(std::int64_t t0_samples,
     for (int d = 0; d < dim; ++d) impl_->values.push_back(values[d]);
 }
 
+void ArrowBufferSink::EmitFrame(std::int64_t t0_samples,
+                                const float* values, int dim) {
+    if (!impl_->error.empty()) return;
+    if (impl_->spec.value_type != ValueType::Float32) {
+        impl_->error = "layer declares int32 but float32 frames were emitted";
+        return;
+    }
+    if (dim != impl_->spec.dim) {
+        impl_->error = "frame dim does not match layer dim";
+        return;
+    }
+    impl_->t0.push_back(t0_samples);
+    for (int d = 0; d < dim; ++d) impl_->fvalues.push_back(values[d]);
+}
+
 void ArrowBufferSink::EndLayer() {
     if (!impl_->error.empty()) return;
 
+    const bool is_float = impl_->spec.value_type == ValueType::Float32;
+    const int  dim = impl_->spec.dim;
+
     arrow::Int64Builder t0b;
-    arrow::Int32Builder vb;
     arrow::Status s = t0b.AppendValues(impl_->t0);
     if (!s.ok()) { impl_->error = "append t0: " + s.ToString(); return; }
-    s = vb.AppendValues(impl_->values);
-    if (!s.ok()) { impl_->error = "append values: " + s.ToString(); return; }
-
     std::shared_ptr<arrow::Array> t0a, va;
     s = t0b.Finish(&t0a);
     if (!s.ok()) { impl_->error = "finish t0: " + s.ToString(); return; }
-    s = vb.Finish(&va);
+
+    // dim > 1 becomes a fixed_size_list so a consumer gets a real matrix back
+    // rather than a flat column it has to reshape (V2.2).
+    if (is_float) {
+        auto child = std::make_shared<arrow::FloatBuilder>();
+        arrow::FixedSizeListBuilder flb(arrow::default_memory_pool(), child, dim);
+        arrow::FloatBuilder plain;
+        if (dim == 1) {
+            s = plain.AppendValues(impl_->fvalues);
+            if (s.ok()) s = plain.Finish(&va);
+        } else {
+            for (std::size_t i = 0; i < impl_->fvalues.size(); i += dim) {
+                s = flb.Append();
+                if (!s.ok()) break;
+                s = child->AppendValues(&impl_->fvalues[i], dim);
+                if (!s.ok()) break;
+            }
+            if (s.ok()) s = flb.Finish(&va);
+        }
+    } else {
+        auto child = std::make_shared<arrow::Int32Builder>();
+        arrow::FixedSizeListBuilder flb(arrow::default_memory_pool(), child, dim);
+        arrow::Int32Builder plain;
+        if (dim == 1) {
+            s = plain.AppendValues(impl_->values);
+            if (s.ok()) s = plain.Finish(&va);
+        } else {
+            for (std::size_t i = 0; i < impl_->values.size(); i += dim) {
+                s = flb.Append();
+                if (!s.ok()) break;
+                s = child->AppendValues(&impl_->values[i], dim);
+                if (!s.ok()) break;
+            }
+            if (s.ok()) s = flb.Finish(&va);
+        }
+    }
     if (!s.ok()) { impl_->error = "finish values: " + s.ToString(); return; }
 
     const SourceInfo& src = impl_->source;
@@ -201,6 +269,7 @@ void ArrowBufferSink::EndLayer() {
          "xkl.pcm.sample_rate", "xkl.pcm.encoding", "xkl.pcm.duration_samples",
          "xkl.pcm.sha256", "xkl.resampler",
          "xkl.layer.id", "xkl.layer.type", "xkl.layer.dim",
+         "xkl.layer.dtype",
          "xkl.layer.hop_samples", "xkl.layer.window_samples"},
         {"2",
          src.source_uri, src.source_sha256,
@@ -210,12 +279,13 @@ void ArrowBufferSink::EndLayer() {
          src.resampler,
          impl_->spec.layer_id, impl_->spec.type,
          std::to_string(impl_->spec.dim),
+         impl_->spec.value_type == ValueType::Float32 ? "float32" : "int32",
          std::to_string(impl_->spec.hop_samples),
          std::to_string(impl_->spec.window_samples)});
 
     auto schema = arrow::schema(
         {arrow::field("t0", arrow::int64(), false),
-         arrow::field("value", arrow::int32(), false)}, md);
+         arrow::field("value", va->type(), false)}, md);
     auto batch = arrow::RecordBatch::Make(
         schema, static_cast<std::int64_t>(impl_->t0.size()), {t0a, va});
 

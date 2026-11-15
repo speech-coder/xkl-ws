@@ -110,3 +110,35 @@ Content-Type: application/json
   "source": { "uri": "https://example.invalid/x.wav" },
   "analyses": [ { "type": "energy" } ]
 }
+
+### 13. Spectral slice - one frame at an exact time
+# Expect: 200. Against xkl-caldo-ghiaccio.wav at 836.94 ms this reproduces a
+# reading transcribed from the Motif application: f0 0 Hz (a REAL reading -
+# unvoiced, not missing), rms 65 dB, and seven peaks including hidden ones at
+# 2233 and 5623 Hz.
+#
+# Deliberately NOT on the absolute grid. The slice is an instantaneous analysis
+# at an arbitrary sample - the cursor case (4.3) - which is why it takes an
+# exact t rather than a range.
+POST {{baseUrl}}/spectral-slice
+Content-Type: application/json
+
+{
+  "source": { "uri": "file:///home/giovanni/xkl/src/xkl_linux/WAVEFORMS/xkl-caldo-ghiaccio.wav" },
+  "t0_ms": 836.94,
+  "window_ms": 25.6,
+  "representation": "smoothed"
+}
+
+### 14. Spectral slice - the other representations
+# Expect: 200. "smoothed" is SPECTROGRAM, not CRIT_BAND: the UI menu lists
+# "s Smoothed spectrum" and "c Critical-band" as separate items.
+# One of: smoothed (default) | critband | lpc | dft
+POST {{baseUrl}}/spectral-slice
+Content-Type: application/json
+
+{
+  "source": { "uri": "file:///home/giovanni/xkl/src/xkl_linux/WAVEFORMS/xkl-caldo-ghiaccio.wav" },
+  "t0_ms": 847.19,
+  "representation": "lpc"
+}
