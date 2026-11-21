@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "kv_cache.h"
+#include "work_pool.h"
 #include "registry.h"
 
 class AnalyzeController : public drogon::HttpController<AnalyzeController>
@@ -70,6 +71,15 @@ private:
     // Decode, resample and digest, from cache when possible. Shared by
     // /analyze and /spectral-slice so a cursor scrub and a range request over
     // one file hit the same entry rather than each decoding it.
+    // The bodies of the two POST routes. They run on a WORK POOL thread, never
+    // on an event loop: everything in them can be slow, including the source
+    // digest, which reads the whole file. The public handlers do nothing but
+    // admit or refuse.
+    void AnalyzeImpl(const drogon::HttpRequestPtr &req,
+                     std::function<void(const drogon::HttpResponsePtr &)> callback);
+    void SpectralSliceImpl(const drogon::HttpRequestPtr &req,
+                           std::function<void(const drogon::HttpResponsePtr &)> callback);
+
     bool LoadPcm(const std::string& path, const std::string& source_sha,
                  int want_rate, std::string* container, int* capture_rate,
                  int* pcm_rate, std::string* resampler, std::string* pcm_sha,
@@ -77,4 +87,9 @@ private:
 
     std::unique_ptr<xkl::analysis::InProcessCache> pcm_;
     std::unique_ptr<xkl::analysis::InProcessCache> layers_;
+
+    // DSP never runs on an event loop thread. Section 5, and measured: doing
+    // it inline took GET /health from 0.69 ms to 547 ms median under eight
+    // concurrent analyses.
+    std::unique_ptr<xkl::service::WorkPool> pool_;
 };

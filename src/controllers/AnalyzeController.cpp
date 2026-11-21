@@ -1,9 +1,12 @@
 #include "AnalyzeController.h"
 
+#include <drogon/drogon.h>
 #include <json/json.h>
 
 #include <cstdint>
+#include <algorithm>
 #include <cstring>
+#include <thread>
 #include <memory>
 #include <string>
 #include <vector>
@@ -78,6 +81,30 @@ AnalyzeController::AnalyzeController() {
                   512u << 20, 900, 16);   // 512 MiB, 15 min
     layers_ = std::make_unique<xkl::analysis::InProcessCache>(
                   128u << 20, 900, 16);   // 128 MiB, 15 min
+
+    // Workers ~ cores, so the DSP can actually use the machine; the queue is
+    // bounded so overload is refused rather than absorbed. Both move to
+    // config with the rest of `limits`.
+    const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
+    unsigned threads = cores;
+    unsigned depth   = 0;
+
+    // Config is read here rather than baked in, because the useful values
+    // differ per deployment - and because a small queue is how the 503 path
+    // gets exercised end to end rather than only in the unit test.
+    const auto& custom = drogon::app().getCustomConfig();
+    if (custom.isMember("limits")) {
+        const auto& lim = custom["limits"];
+        if (lim.isMember("work_pool_threads") &&
+            lim["work_pool_threads"].asUInt() > 0)
+            threads = lim["work_pool_threads"].asUInt();
+        if (lim.isMember("queue_depth") && lim["queue_depth"].asUInt() > 0)
+            depth = lim["queue_depth"].asUInt();
+    }
+    if (depth == 0) depth = threads * 4;
+
+    LOG_INFO << "work pool: " << threads << " threads, queue depth " << depth;
+    pool_ = std::make_unique<xkl::service::WorkPool>(threads, depth);
 }
 
 
@@ -141,9 +168,9 @@ bool AnalyzeController::LoadPcm(const std::string& path,
     return true;
 }
 
-void AnalyzeController::spectralSlice(
+void AnalyzeController::SpectralSliceImpl(
     const HttpRequestPtr &req,
-    std::function<void(const HttpResponsePtr &)> &&callback)
+    std::function<void(const HttpResponsePtr &)> callback)
 {
     const auto body = req->getJsonObject();
     if (body == nullptr) {
@@ -290,9 +317,53 @@ void AnalyzeController::capabilities(
     callback(HttpResponse::newHttpJsonResponse(registry_.Capabilities()));
 }
 
+
+namespace {
+
+// 503 with Retry-After, and a body that says what is actually wrong. A caller
+// that knows the queue is full can back off intelligently; one that gets a
+// bare 503 can only guess.
+drogon::HttpResponsePtr Overloaded(const xkl::service::WorkPoolStats& s) {
+    Json::Value j;
+    j["error"]  = "analysis queue is full";
+    j["detail"] = "the work pool is bounded so that overload is refused rather "
+                  "than absorbed - an unbounded queue would run this request "
+                  "long after anyone wanted the answer";
+    j["queued"]   = static_cast<Json::UInt64>(s.queued);
+    j["running"]  = static_cast<Json::UInt64>(s.running);
+    j["capacity"] = static_cast<Json::UInt64>(s.capacity);
+    j["workers"]  = static_cast<Json::UInt64>(s.workers);
+    auto resp = drogon::HttpResponse::newHttpJsonResponse(j);
+    resp->setStatusCode(drogon::k503ServiceUnavailable);
+    resp->addHeader("Retry-After", "1");
+    return resp;
+}
+
+}  // namespace
+
 void AnalyzeController::analyze(
     const HttpRequestPtr &req,
     std::function<void(const HttpResponsePtr &)> &&callback)
+{
+    auto cb = std::move(callback);
+    if (!pool_->Submit([this, req, cb] { AnalyzeImpl(req, cb); })) {
+        cb(Overloaded(pool_->Stats()));
+    }
+}
+
+void AnalyzeController::spectralSlice(
+    const HttpRequestPtr &req,
+    std::function<void(const HttpResponsePtr &)> &&callback)
+{
+    auto cb = std::move(callback);
+    if (!pool_->Submit([this, req, cb] { SpectralSliceImpl(req, cb); })) {
+        cb(Overloaded(pool_->Stats()));
+    }
+}
+
+void AnalyzeController::AnalyzeImpl(
+    const HttpRequestPtr &req,
+    std::function<void(const HttpResponsePtr &)> callback)
 {
     const auto body = req->getJsonObject();
     if (body == nullptr) {

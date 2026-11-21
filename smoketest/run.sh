@@ -248,6 +248,25 @@ if [ -f "$WAVEFORM" ]; then
         failures=$((failures + 1))
     fi
 
+    # The work pool keeps DSP off the event loop (section 5). The property to
+    # check is not throughput but that an unrelated request stays fast while
+    # analyses run: before the pool, GET /health went from 0.69 ms median to
+    # 547 ms under load, which would fail a one-second liveness probe.
+    for n in 1 2 3 4 5 6; do
+        curl -s -o /dev/null -X POST "$BASE_URL/analyze" \
+            -H 'Content-Type: application/json' \
+            -d "{\"source\":{\"uri\":\"file://$WAVEFORM\"},\"analyses\":[{\"type\":\"energy\",\"params\":{\"window_ms\":50,\"hop_ms\":1}}],\"source_n\":$n}" &
+    done
+    health_ms=$( { /usr/bin/time -f %e curl -s -o /dev/null "$BASE_URL/health"; } 2>&1 )
+    wait
+    # One second is the threshold that matters - it is a common probe timeout.
+    if awk "BEGIN{exit !($health_ms < 1.0)}"; then
+        echo "OK   GET /health stays responsive during analysis (${health_ms}s)"
+    else
+        echo "FAIL GET /health took ${health_ms}s while analyses ran - the DSP is blocking the event loop"
+        failures=$((failures + 1))
+    fi
+
     # Concurrency. The service is stateless (C8) and libxkl-core measures zero
     # mutable globals, so heterogeneous requests running at once must give
     # byte-identical answers to the same requests run one at a time.

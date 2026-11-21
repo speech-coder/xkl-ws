@@ -79,6 +79,7 @@ add_executable(xkl-ws
 target_link_libraries(xkl-ws PRIVATE
     xkl-analysis
     xkl-io
+    xkl-service
     Drogon::Drogon
     yaml-cpp
     CURL::libcurl
@@ -136,6 +137,9 @@ target_link_libraries(decode_probe PRIVATE xkl-io)
 # Concurrency regression for the resampler. Must be C++: every resample_probe
 # run is a separate process, so the Python suite cannot exercise shared
 # in-process state at all.
+add_executable(work_pool_test tests/work-pool-test.cpp)
+target_link_libraries(work_pool_test PRIVATE xkl-service)
+
 add_executable(cache_test tests/cache-test.cpp)
 target_link_libraries(cache_test PRIVATE xkl-analysis Threads::Threads)
 
@@ -155,6 +159,10 @@ target_link_libraries(resample_probe PRIVATE xkl-io)
 # build requirement for the service - libarrow-dev, an apt package (C12).
 # ---------------------------------------------------------------------------
 find_package(Arrow REQUIRED)
+add_library(xkl-service STATIC src/service/work_pool.cpp)
+target_include_directories(xkl-service PUBLIC src/service)
+target_link_libraries(xkl-service PUBLIC Threads::Threads)
+
 add_library(xkl-analysis STATIC
     src/analysis/arrow_sink.cpp
     src/analysis/csv_sink.cpp
