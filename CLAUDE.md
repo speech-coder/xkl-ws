@@ -203,6 +203,11 @@ worker thread kills every in-flight request, and `lspecto`'s `exit(0)` does it
 with a success status a supervisor reads as a clean shutdown. The xkl path
 reports through `spectro->status` / `status_detail` / `warnings` instead.
 
+**DSP never runs on an event loop thread.** The two POST routes admit or
+refuse on the loop and do everything else on a bounded work pool (section 5).
+Running it inline took `GET /health` from 0.69 ms to 547 ms median under eight
+concurrent analyses. A new route that does real work goes through the pool.
+
 **Determinism is part of the contract, not just thread-safety.** `xkl-ws` is
 stateless (C8) and everything it needs between requests travels in the payload,
 so identical requests must give byte-identical answers however they interleave.

@@ -180,38 +180,34 @@ change fails the baseline only — review the new numbers, then
 The Arrow examples need `-DXKL_WS_BUILD_ARROW_EXAMPLE=ON`; their tests skip
 cleanly without it.
 
-## Measured, and it needs M6 sooner than the table suggests
+## The work pool, and what it fixed
 
-The handler runs the DSP **synchronously on Drogon's event loop thread**, which
-is the one thing `xkl-ws-implementation.md` §5 opens by forbidding. Measured on
-22 cores with `threads_num: 4`:
+The handler used to run the DSP **synchronously on Drogon's event loop
+thread**, which `xkl-ws-implementation.md` section 5 opens by forbidding.
+Measured on 22 cores, before and after moving it to a bounded work pool:
 
-| | |
-|---|---|
-| `heavens.wav` (2.25 s @ 10 kHz) | 1.8 ms/request |
-| `LDN_II_1.wav` (18.7 s @ 44.1 kHz) | 18.8 ms/request |
-| throughput, 1 → 4 → 16 → 64 workers | 555 → 1135 → 1189 → 1023 req/s |
-
-Throughput **plateaus at four**, because four event loops are all there are.
-More clients do not help; 64 is slightly worse than 16.
-
-The throughput ceiling is the mild problem. The severe one is head-of-line
-blocking — a loop running DSP cannot service anything else on that connection:
-
-| `GET /health` | median | max |
+| | before | after |
 |---|---|---|
-| idle | 0.69 ms | 15 ms |
-| under 8 concurrent analyses | **547 ms** | **1.3 s** |
+| `GET /health` idle | 0.69 ms | 0.34 ms |
+| `GET /health` under 8 concurrent analyses | **547 ms** (max 1.3 s) | **0.37 ms** (max 4.4 ms) |
+| head-of-line blocking factor | **794x** | **1.1x** |
+| throughput at 1 / 4 / 16 / 64 workers | 555 / 1135 / 1189 / 1023 req/s | 916 / 2149 / 2508 / 1940 req/s |
 
-**794× on the median.** A liveness probe with a one-second timeout fails under
-ordinary load, and an orchestrator then restarts a service that is working
-perfectly. Unrelated clients are penalised for someone else's analysis.
+The throughput ceiling was the mild symptom - it plateaued at four because
+four event loops were all there were, however many clients waited. The severe
+one was that a loop running DSP could not service *anything else*: a liveness
+probe with a one-second timeout would fail under ordinary load and an
+orchestrator would restart a service that was working perfectly.
 
-The fix is already specified: §5's two pools — I/O threads for HTTP, a separate
-bounded work pool for DSP, handlers async and resuming on the callback, with
-`503` plus `Retry-After` past `limits.queue_depth`. It is listed under M6, but
-the numbers above argue for doing it before the service is used by more than
-one client at a time.
+**The queue is bounded on purpose.** An unbounded queue turns overload into
+unbounded memory and unbounded latency - the request still runs, just long
+after anyone wanted the answer. Past `limits.queue_depth` the service returns
+`503` with `Retry-After` and a body naming the actual state. Verified end to
+end: one worker with a queue of two accepted exactly three requests from a
+32-way burst and refused the other 57.
+
+`work_pool_threads` and `queue_depth` live in `config/config.yaml`; `0` means
+`hardware_concurrency()` and `threads * 4` respectively.
 
 ## Set aside, with a plan
 
