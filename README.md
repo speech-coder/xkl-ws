@@ -118,7 +118,7 @@ can accidentally match the shell command you just typed to invoke it.
 ./scripts/stop-xkl-ws.sh
 ```
 
-Listens on `:3000` (see `config/config.yaml`; port `8080` is reserved for a
+Listens on `127.0.0.1:3000`, loopback only (see `config/config.yaml`; port `8080` is reserved for a
 future web client).
 
 `start-xkl-ws.sh` is a no-op if it's already running. It otherwise runs

@@ -1,5 +1,10 @@
 listeners:
-  - address: 0.0.0.0
+  # Loopback only. This service has no authentication, takes a file:// URI from the caller and
+  # reads it, so it must be reachable only from this machine (its caller, the orchestrator, is a
+  # process here, and in a deployment the proxy in front of it is too). Listening on 0.0.0.0 would
+  # offer it to the whole network. To serve another host on purpose, change this and put
+  # something in front of it that authenticates, and keep the corpus a place it may read.
+  - address: 127.0.0.1
     port: 3000
     https: false
 
