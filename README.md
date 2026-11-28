@@ -283,3 +283,23 @@ auto-synced.
 MVP in progress: Drogon-based HTTP service reading/writing waveform analysis
 state documents to an S3-compatible endpoint (local dev via
 [S2](https://github.com/mojatter/s2), production via Garage).
+
+## Command line
+
+```
+xkl-ws [--config PATH] [--listen HOST:PORT]
+```
+
+- `--listen HOST:PORT` listens there, replacing the listeners in the configuration file, with the address always
+  spelled out: `--listen 127.0.0.1:3000` for this machine only (what a desktop shell or a server behind a proxy
+  wants), `--listen 0.0.0.0:3000` for every interface when that is meant. `HOST` may also be a name or `[::1]`.
+  There is deliberately no port-only form that would leave the address to a default.
+- `--config PATH` is the configuration file (default `config/config.yaml` relative to where the service runs, as
+  before), so a unit file does not need a working directory for it.
+- Without `--listen` the file is loaded exactly as it always was. With it, the file is read here (YAML, types kept)
+  and everything but `listeners` is passed on unchanged.
+- Bad usage (an unknown flag, a missing value, a malformed address, a port outside 1 to 65535) exits 2 with a message;
+  an unreadable configuration exits 1.
+
+This is for the caller that has to choose: a desktop shell starting its own copy on a free loopback port, or a
+deployment that puts the address and port in the unit that starts the service.

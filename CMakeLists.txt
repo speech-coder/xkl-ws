@@ -80,6 +80,7 @@ target_link_libraries(xkl-ws PRIVATE
     xkl-analysis
     xkl-io
     xkl-service
+    xkl-cli
     Drogon::Drogon
     yaml-cpp
     CURL::libcurl
@@ -140,6 +141,9 @@ target_link_libraries(decode_probe PRIVATE xkl-io)
 add_executable(work_pool_test tests/work-pool-test.cpp)
 target_link_libraries(work_pool_test PRIVATE xkl-service)
 
+add_executable(cli_test tests/cli-test.cpp)
+target_link_libraries(cli_test PRIVATE xkl-cli)
+
 add_executable(cache_test tests/cache-test.cpp)
 target_link_libraries(cache_test PRIVATE xkl-analysis Threads::Threads)
 
@@ -159,6 +163,12 @@ target_link_libraries(resample_probe PRIVATE xkl-io)
 # build requirement for the service - libarrow-dev, an apt package (C12).
 # ---------------------------------------------------------------------------
 find_package(Arrow REQUIRED)
+# The command line, and reading the YAML configuration as JSON when it has to be changed
+# before Drogon sees it. Kept out of main.cpp so it can be tested without a server.
+add_library(xkl-cli STATIC src/service/cli.cpp)
+target_include_directories(xkl-cli PUBLIC src/service /usr/include/jsoncpp)
+target_link_libraries(xkl-cli PUBLIC jsoncpp yaml-cpp)
+
 add_library(xkl-service STATIC src/service/work_pool.cpp)
 target_include_directories(xkl-service PUBLIC src/service)
 target_link_libraries(xkl-service PUBLIC Threads::Threads)
