@@ -5,6 +5,13 @@ and staged for the port described in
 [`../../docs/port-xklspec.md`](../../docs/port-xklspec.md). The port has begun:
 step 1 (the filter bank) is complete, everything else is still staged only.
 
+**Licence and credit.** These files come from the xkl project
+(https://github.com/lucadn/xkl, upstream of `speech-coder/xkl`), which is
+released under the MIT License, Copyright (c) 2026 lucadn. The copies under
+`legacy/` remain that project's work; this repository's `LICENSE` does not name
+the upstream holder, so this credit is the notice that carries it. Copyright
+notices inside the files themselves are kept as they are.
+
 | File | Lines | Origin | Why it is here |
 |---|---|---|---|
 | `xklspec.c` | 3,306 | verbatim | contains the analysis the Motif app actually displays |

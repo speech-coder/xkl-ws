@@ -151,13 +151,12 @@ times ten**; f0 comes from a `DFT_MAG` pass, not the displayed
 representation. Provenance for every legacy file is in
 `legacy/*/PROVENANCE.md` — keep it accurate when files move.
 
-`legacy/` is **GPLv2 today** (see `LICENSE`). A relicense to **MIT** has been
-agreed by the legacy project's authors and will land coordinated with the
-simultaneous release of `xkl`, `xkl-ws` and `xkl-workshop` — see
-`xkl-workshop/docs/decisions.md` W20. **Until it actually lands, treat
-`legacy/` as GPLv2.** Note that the relicense does *not* reopen the decision to
-keep the DSP a separate process: licensing was one of three reasons, and the
-other two stand on their own.
+The repository, `legacy/` included, is **MIT** (see `LICENSE`): the upstream
+`xkl` relicensed from GPLv2 on 2026-12 and this fork followed — see
+`xkl-workshop/docs/decisions.md` W20. The relicense does *not* reopen the
+decision to keep the DSP a separate process: licensing was one of three
+reasons, and the other two stand on their own. Still open: provenance of the
+f2c-translated `pcode()`/`srsolv()` in `common/spectrum.c` (W20).
 
 ## Facts that cost effort to establish
 
