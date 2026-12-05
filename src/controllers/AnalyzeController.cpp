@@ -41,6 +41,62 @@ HttpResponsePtr Fail(HttpStatusCode code, const std::string& message,
     return resp;
 }
 
+// A 16-bit mono RIFF/WAVE file around little-endian PCM.
+//
+// Written here rather than reached for from a library because it is forty
+// bytes of header and the alternative is a dependency that would also decode,
+// resample and convert - three things this service already does its own way.
+HttpResponsePtr WavResponse(const std::vector<std::int16_t>& pcm, int rate,
+                            const std::string& container, int capture_rate,
+                            const std::string& resampler,
+                            const std::string& pcm_sha) {
+    const std::uint32_t data_bytes =
+        static_cast<std::uint32_t>(pcm.size() * sizeof(std::int16_t));
+    const std::uint16_t channels = 1, bits = 16;
+    const std::uint32_t byte_rate = static_cast<std::uint32_t>(rate) * channels * bits / 8;
+    const std::uint16_t block_align = channels * bits / 8;
+
+    std::string out;
+    out.reserve(44 + data_bytes);
+    auto u32 = [&out](std::uint32_t v) {
+        out.push_back(static_cast<char>(v & 0xff));
+        out.push_back(static_cast<char>((v >> 8) & 0xff));
+        out.push_back(static_cast<char>((v >> 16) & 0xff));
+        out.push_back(static_cast<char>((v >> 24) & 0xff));
+    };
+    auto u16 = [&out](std::uint16_t v) {
+        out.push_back(static_cast<char>(v & 0xff));
+        out.push_back(static_cast<char>((v >> 8) & 0xff));
+    };
+
+    out += "RIFF";  u32(36 + data_bytes);
+    out += "WAVE";
+    out += "fmt ";  u32(16); u16(1); u16(channels);
+    u32(static_cast<std::uint32_t>(rate)); u32(byte_rate);
+    u16(block_align); u16(bits);
+    out += "data";  u32(data_bytes);
+
+    // int16 little-endian, written byte by byte rather than memcpy'd, so the
+    // output does not depend on this machine's endianness.
+    for (std::int16_t v : pcm) {
+        const std::uint16_t u = static_cast<std::uint16_t>(v);
+        out.push_back(static_cast<char>(u & 0xff));
+        out.push_back(static_cast<char>((u >> 8) & 0xff));
+    }
+
+    auto resp = HttpResponse::newHttpResponse();
+    resp->setStatusCode(k200OK);
+    resp->setContentTypeString("audio/wav");
+    resp->setBody(std::move(out));
+    // What was served, so a puzzling waveform can be traced without guessing.
+    resp->addHeader("X-Xkl-Container", container);
+    resp->addHeader("X-Xkl-Capture-Rate", std::to_string(capture_rate));
+    resp->addHeader("X-Xkl-Pcm-Rate", std::to_string(rate));
+    resp->addHeader("X-Xkl-Resampler", resampler);
+    resp->addHeader("X-Xkl-Pcm-Sha256", pcm_sha);
+    return resp;
+}
+
 // C15: file:// is loopback-only, and the peer is checked BEFORE the path is
 // resolved. The two guards defend against different things - who is asking
 // versus what they can reach - so path confinement applies on top of this, not
@@ -207,6 +263,31 @@ void AnalyzeController::SpectralSliceImpl(
             ? env["window_ms"].asDouble() : 25.6;
 
     xkl::analysis::Representation rep = xkl::analysis::Representation::Smoothed;
+    // Rejected rather than clamped, as everywhere else: a substituted order
+    // returns an envelope that answers a question nobody asked, and nothing in
+    // the response would record the substitution. The bounds are the original
+    // application's own parameter table, not a guess.
+    int lpc_coefficients = xkl::analysis::kLpcCoefficientsDefault;
+    if (env.isMember("lpc_coefficients")) {
+        if (!env["lpc_coefficients"].isInt()) {
+            callback(Fail(k400BadRequest, "lpc_coefficients must be an integer",
+                          "expected an integer in [" +
+                          std::to_string(xkl::analysis::kLpcCoefficientsMin) + ", " +
+                          std::to_string(xkl::analysis::kLpcCoefficientsMax) + "]"));
+            return;
+        }
+        lpc_coefficients = env["lpc_coefficients"].asInt();
+        if (lpc_coefficients < xkl::analysis::kLpcCoefficientsMin ||
+            lpc_coefficients > xkl::analysis::kLpcCoefficientsMax) {
+            callback(Fail(k400BadRequest, "lpc_coefficients out of range",
+                          "got " + std::to_string(lpc_coefficients) + ", expected [" +
+                          std::to_string(xkl::analysis::kLpcCoefficientsMin) + ", " +
+                          std::to_string(xkl::analysis::kLpcCoefficientsMax) +
+                          "] (xkl.c:224)"));
+            return;
+        }
+    }
+
     if (env.isMember("representation")) {
         if (!xkl::analysis::ParseRepresentation(
                 env["representation"].asString(), &rep)) {
@@ -236,7 +317,7 @@ void AnalyzeController::SpectralSliceImpl(
         xkl::analysis::MsToSamples(t0_ms, pcm_rate);
     const xkl::analysis::SliceResult sl = xkl::analysis::AnalyseSlice(
         pcm.data(), static_cast<std::int64_t>(pcm.size()), pcm_rate,
-        centre, window_ms, rep);
+        centre, window_ms, rep, lpc_coefficients);
     if (!sl.ok) {
         callback(Fail(k400BadRequest, "cannot analyse that slice", sl.error));
         return;
@@ -256,6 +337,7 @@ void AnalyzeController::SpectralSliceImpl(
     manifest["t0_samples"]      = static_cast<Json::Int64>(centre);
     manifest["window_samples"]  = sl.sizwin;
     manifest["dft_samples"]     = sl.sizfft;
+    manifest["lpc_coefficients"] = sl.lpc_coefficients;
 
     Json::Value spectrum(Json::arrayValue);
     for (const float v : sl.spectrum) spectrum.append(v);
@@ -359,6 +441,75 @@ void AnalyzeController::spectralSlice(
     if (!pool_->Submit([this, req, cb] { SpectralSliceImpl(req, cb); })) {
         cb(Overloaded(pool_->Stats()));
     }
+}
+
+void AnalyzeController::audio(
+    const HttpRequestPtr &req,
+    std::function<void(const HttpResponsePtr &)> &&callback)
+{
+    auto cb = std::move(callback);
+    if (!pool_->Submit([this, req, cb] { AudioImpl(req, cb); })) {
+        cb(Overloaded(pool_->Stats()));
+    }
+}
+
+// The canonical PCM as a RIFF WAV.
+//
+// What makes this worth an endpoint rather than a file copy: the bytes served
+// are the SAME samples the analysis ran on, after decoding and any resample -
+// not the file on disk. A client drawing them is drawing the array the DSP
+// measured, so a waveform and the numbers under it cannot be two different
+// signals. It also means the browser never decodes or resamples, which is
+// where a sample-domain mismatch would otherwise creep back in.
+void AnalyzeController::AudioImpl(
+    const HttpRequestPtr &req,
+    std::function<void(const HttpResponsePtr &)> callback)
+{
+    const auto body = req->getJsonObject();
+    if (body == nullptr) {
+        callback(Fail(k400BadRequest, "body must be JSON"));
+        return;
+    }
+    const Json::Value& env = *body;
+
+    if (!env.isMember("source") || !env["source"].isMember("uri")) {
+        callback(Fail(k400BadRequest, "source.uri is required"));
+        return;
+    }
+    const std::string uri = env["source"]["uri"].asString();
+
+    if (uri.rfind("file://", 0) == 0 && !PeerIsLoopback(req)) {
+        callback(Fail(k403Forbidden, "file:// is permitted from loopback only",
+                      "peer " + req->peerAddr().toIp()));
+        return;
+    }
+    std::string path, uri_err;
+    if (!PathFromFileUri(uri, &path, &uri_err)) {
+        callback(Fail(k400BadRequest, "unsupported source.uri", uri_err));
+        return;
+    }
+
+    const std::string source_sha = xkl::io::Sha256File(path);
+    if (source_sha.empty()) {
+        callback(Fail(k400BadRequest, "cannot read source", path));
+        return;
+    }
+    const int want_rate = env["source"].isMember("resample_to")
+                              ? env["source"]["resample_to"].asInt()
+                              : 0;   // 0 = native (C16)
+
+    std::string container_name, resampler_used, pcm_sha;
+    int capture_rate = 0, pcm_rate = 0;
+    std::vector<std::int16_t> pcm;
+    std::string load_err;
+    if (!LoadPcm(path, source_sha, want_rate, &container_name, &capture_rate,
+                 &pcm_rate, &resampler_used, &pcm_sha, &pcm, &load_err)) {
+        callback(Fail(k400BadRequest, "cannot prepare audio", load_err));
+        return;
+    }
+
+    callback(WavResponse(pcm, pcm_rate, container_name, capture_rate,
+                         resampler_used, pcm_sha));
 }
 
 void AnalyzeController::AnalyzeImpl(
@@ -494,6 +645,18 @@ void AnalyzeController::AnalyzeImpl(
     std::vector<std::unique_ptr<xkl::analysis::ArrowBufferSink>> sinks;
     for (const auto& node : plan.nodes) {
         if (!node.emits_layer) continue;      // wave.pcm produces no rows
+        // Rate-aware parameter check, before anything is computed. A failure
+        // here is the caller's, so it is a 400 - unlike a run() failure, which
+        // means the planner handed the analyzer a span it could not use.
+        if (node.spec->validate) {
+            std::string verr;
+            if (!node.spec->validate(*node.params, ctx.sample_rate_hz, &verr)) {
+                callback(Fail(k400BadRequest,
+                              "invalid parameters for " + node.type, verr));
+                return;
+            }
+        }
+
         auto sink = std::make_unique<xkl::analysis::ArrowBufferSink>(src);
         std::string rerr;
         if (!node.spec->run(ctx, *node.params, *sink, &rerr)) {

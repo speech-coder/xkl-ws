@@ -110,6 +110,18 @@ struct AnalyzerSpec {
     // Signal needed either side of a requested range (C9 / section 1.9).
     std::int64_t (*context_samples)(const Params&, int sample_rate_hz);
 
+    // Optional second validation pass, once the rate is known.
+    //
+    // parse() cannot see the rate, so a constraint between a parameter in
+    // milliseconds and one in samples - a window that must fit inside a DFT,
+    // say - is not decidable there. Without this hook such a request survives
+    // parsing and fails inside run(), where the controller can only call it a
+    // 500: the service blaming itself for the caller's typo, and paging
+    // somebody for it. Returning false here makes it the 400 it is.
+    //
+    // May be null, which means there is nothing further to check.
+    bool (*validate)(const Params&, int sample_rate_hz, std::string* error) = nullptr;
+
     bool (*run)(const AnalysisCtx&, const Params&, LayerSink&,
                 std::string* error);
 };

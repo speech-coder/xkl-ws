@@ -9,19 +9,20 @@ extern "C" {
 }
 
 namespace xkl::analysis {
-namespace {
 
 // The DFT size must cover the window, and the window is set in milliseconds
 // against the file's own rate - so it scales with the rate rather than sitting
 // at a constant. 4096 is the structural ceiling: hamm[4096], nfr[4096], and
 // dftmag[8448] sized for 2*sizfft.
-int NextPow2AtLeast(int n) {
+int XklSizfftFor(int n) {
     int v = 256;
     while (v < n && v < 4096) v <<= 1;
     return v;
 }
 
-void SetDefaultParams(XSPECTRO* sp) {
+namespace {
+
+void SetDefaultParamsImpl(XSPECTRO* sp) {
     sp->params[NC] =  14;   /* # coefficients for LPC                    */
     sp->params[FD] =   0;   /* first difference; pre-emphasis if = 100   */
     sp->params[B0] =  70;   /* bandwidth of CB filter at lowest freq     */
@@ -48,6 +49,10 @@ int TypeSpecFor(Representation r) {
 
 }  // namespace
 
+void SetXklDefaultParams(void* xspectro) {
+    SetDefaultParamsImpl(reinterpret_cast<XSPECTRO*>(xspectro));
+}
+
 bool ParseRepresentation(const std::string& name, Representation* out) {
     if (name == "smoothed")      { *out = Representation::Smoothed;     return true; }
     if (name == "critband")      { *out = Representation::CriticalBand; return true; }
@@ -68,7 +73,8 @@ const char* RepresentationName(Representation r) {
 
 SliceResult AnalyseSlice(const std::int16_t* samples, std::int64_t total_frames,
                          int sample_rate_hz, std::int64_t centre_sample,
-                         double window_ms, Representation rep) {
+                         double window_ms, Representation rep,
+                         int lpc_coefficients) {
     SliceResult out;
 
     const int sizwin = static_cast<int>(
@@ -87,10 +93,18 @@ SliceResult AnalyseSlice(const std::int16_t* samples, std::int64_t total_frames,
     std::vector<char> storage(sizeof(XSPECTRO), 0);
     XSPECTRO* sp = reinterpret_cast<XSPECTRO*>(storage.data());
 
-    SetDefaultParams(sp);
+    SetDefaultParamsImpl(sp);
+    // After the defaults, which set params[NC] to the original's 14. Clamped
+    // rather than rejected here because the route validates first and reports
+    // a 400; this is the last line of defence for a direct caller.
+    if (lpc_coefficients < kLpcCoefficientsMin) lpc_coefficients = kLpcCoefficientsMin;
+    if (lpc_coefficients > kLpcCoefficientsMax) lpc_coefficients = kLpcCoefficientsMax;
+    sp->params[NC] = lpc_coefficients;
+    out.lpc_coefficients = lpc_coefficients;
+
     sp->spers    = static_cast<float>(sample_rate_hz);
     sp->sizwin   = sizwin;
-    sp->sizfft   = NextPow2AtLeast(sizwin);
+    sp->sizfft   = XklSizfftFor(sizwin);
     sp->nsdftmag = sp->sizfft / 2;
     if (sp->sizwin > sp->sizfft) {
         out.error = "window " + std::to_string(sizwin) +

@@ -72,6 +72,21 @@ cmake --build build --target arrow_v2_writer analyze_to_arrow -j
 function-local `static` from true file-scope symbols. `run-all.sh` prints it as
 information, not as a pass/fail gate.
 
+### Request logging
+
+`custom_config.log.level` in `config/config.yaml`, overridden by
+`XKL_LOG_LEVEL`. It filters **request** lines only — startup, including the line
+saying which level was resolved and from where, is logged at every level. A
+request's severity comes from the request: `error` for status ≥ 400, `warn` for
+over 500 ms or over 1 MiB, `info` otherwise, with the level as the floor.
+
+The rule is `src/service/log_policy.h`, kept separate from the Drogon wiring in
+`src/service/access_log.cpp` so `./build/log_policy_test` can exercise it with
+no server and no port. It replaced `drogon::plugin::AccessLogger`, which can
+only log every request or none — and "every request" meant a `/capabilities`
+line every five seconds for as long as the orchestrator was up. `xkl-workshop`
+implements the same rule for the same reason; see its W29.
+
 ## Architecture
 
 Three layers, one binary. **The boundary that matters is that no legacy C is
@@ -165,7 +180,16 @@ Do not rediscover these:
 - **A negative formant frequency marks a *hidden* formant**
   (`lspformant.c:137`), rendered `*` in the Motif UI. Take `abs()` for the
   value; the sign records how it was found. ~1.4% of frames.
-- **`f0 = 0` is a real reading** (unvoiced), not a null.
+- **`f0 = 0` is a real reading** (unvoiced), not a null. `xkl.f0.v1` emits it as
+  a value; a consumer that treats it as missing draws a pitch contour through
+  silence, and one that treats it as a pitch draws it on the floor of the lane.
+- **F0's DFT size must match the slice's.** `XklSizfftFor` is shared between
+  `xkl_spectrum.cpp` and `f0.cpp` because `getf0` reads harmonic spacing off a
+  magnitude spectrum: a different bin width is a different answer from the same
+  samples, and the UI shows the contour and the cursor's reading together.
+  `test_f0_matches_slice.py` runs at two rates for this reason — 25.6 ms takes a
+  256-point DFT at 10 kHz and a 512-point one at 16 kHz, so a single-rate test
+  passes against a hardcoded 512.
 - **Most legacy `.wav` files are not RIFF** — they use a native Klatt-lineage
   container. `wavio.c`'s `getWavWaveform()` dispatches all three formats. Do not
   infer format from the extension.

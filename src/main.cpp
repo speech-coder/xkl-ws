@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <exception>
 
+#include "access_log.h"
 #include "cli.h"
 
 int main(int argc, char** argv)
@@ -30,6 +31,9 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "xkl-ws: %s\n", e.what());
         return 1;
     }
+    // After the config, because the policy is read from custom_config;
+    // before run(), because that never returns.
+    xkl::service::InstallAccessLog();
     drogon::app().run();
     return 0;
 }

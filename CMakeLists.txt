@@ -69,6 +69,7 @@ target_link_libraries(xkl-core PUBLIC m)
 
 add_executable(xkl-ws
     src/main.cpp
+    src/service/access_log.cpp
     src/controllers/HealthController.cpp
     src/controllers/AnalyzeController.cpp
     src/controllers/WaveformStateController.cpp
@@ -147,6 +148,9 @@ target_link_libraries(cli_test PRIVATE xkl-cli)
 add_executable(cache_test tests/cache-test.cpp)
 target_link_libraries(cache_test PRIVATE xkl-analysis Threads::Threads)
 
+add_executable(log_policy_test tests/log-policy-test.cpp)
+target_link_libraries(log_policy_test PRIVATE xkl-service)
+
 add_executable(resample_determinism tests/resample-determinism.cpp)
 target_link_libraries(resample_determinism PRIVATE xkl-io Threads::Threads)
 
@@ -169,7 +173,13 @@ add_library(xkl-cli STATIC src/service/cli.cpp)
 target_include_directories(xkl-cli PUBLIC src/service /usr/include/jsoncpp)
 target_link_libraries(xkl-cli PUBLIC jsoncpp yaml-cpp)
 
-add_library(xkl-service STATIC src/service/work_pool.cpp)
+# log_policy.cpp is here rather than beside the Drogon wiring so the rule can
+# be tested with no server, no port and no framework in the way. access_log.cpp,
+# which knows about Drogon, is compiled into the executable instead.
+add_library(xkl-service STATIC
+    src/service/work_pool.cpp
+    src/service/log_policy.cpp
+)
 target_include_directories(xkl-service PUBLIC src/service)
 target_link_libraries(xkl-service PUBLIC Threads::Threads)
 
@@ -183,6 +193,8 @@ add_library(xkl-analysis STATIC
     src/analysis/analyzers/zcr.cpp
     src/analysis/analyzers/xkl_spectrum.cpp
     src/analysis/analyzers/energy.cpp
+    src/analysis/analyzers/spectrogram.cpp
+    src/analysis/analyzers/f0.cpp
 )
 target_include_directories(xkl-analysis PUBLIC src/analysis src/analysis/analyzers legacy/xkl)
 target_link_libraries(xkl-analysis PUBLIC Arrow::arrow_shared jsoncpp xkl-io xkl-core)

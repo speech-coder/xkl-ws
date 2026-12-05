@@ -15,7 +15,12 @@ app:
   enable_session: false
   log:
     log_path: ""
-    log_level: DEBUG
+    # The framework's own level, which covers startup and explicit LOG_* calls
+    # - NOT the per-request lines, which custom_config.log below decides.
+    # Keep this at INFO whatever the request level is: "which port, which
+    # corpus, how many work threads" is the context every later line is read
+    # against, and it is one screen once per process, not one line per request.
+    log_level: INFO
 
 # App-specific settings, read at runtime via app().getCustomConfig().
 # Local dev values here point at s2-server; production deployment swaps
@@ -33,9 +38,29 @@ custom_config:
     # the answer. Past this the service returns 503 with Retry-After.
     queue_depth: 0
 
+  # Per-request logging. See src/service/log_policy.h for the rule.
+  #
+  # Drogon logs nothing per request on its own, so during development the
+  # terminal sits blank while the service works perfectly - which reads as
+  # "nothing is happening" rather than "nothing is wrong". The opposite failure
+  # is just as bad and took longer to notice: at every-request logging, a
+  # /capabilities poll every five seconds buries everything else.
+  #
+  # A request's severity comes from the request - failed, slow, or big - and
+  # this level is the floor. XKL_LOG_LEVEL overrides it, which is how dev.sh
+  # runs this service quieter than the orchestrator without editing this file.
+  log:
+    level: info
+    slow_ms: 500
+    # C13's inline limit, on purpose. This service already reasons about 1 MiB
+    # as "too big to inline"; a different number here would be a second answer
+    # to the same question.
+    large_bytes: 1048576
+
   s3:
     endpoint: "http://localhost:9000"
     region: "us-east-1"
     access_key: "devkey"
     secret_key: "devsecret123"
     bucket: "xkl-dev"
+

@@ -30,6 +30,7 @@ public:
     ADD_METHOD_TO(AnalyzeController::capabilities, "/capabilities", drogon::Get);
     ADD_METHOD_TO(AnalyzeController::results, "/results/{1}", drogon::Get);
     ADD_METHOD_TO(AnalyzeController::spectralSlice, "/spectral-slice", drogon::Post);
+    ADD_METHOD_TO(AnalyzeController::audio, "/audio", drogon::Post);
     METHOD_LIST_END
 
     AnalyzeController();
@@ -50,6 +51,18 @@ public:
     // NOT a point on a fixed grid, which is why the service needs a slice
     // route taking an exact t plus per-request parameters." Its readings sit
     // at 836.94 and 847.19 ms.
+    // The canonical PCM as a RIFF WAV: the samples the analysis ran on,
+    // after decoding and any resampling, in a container a browser can read.
+    //
+    // Here rather than in the orchestrator because this service owns what a
+    // waveform file IS. Three containers are in the corpus (C10) and the
+    // native Klatt header has no magic of its own; a second implementation of
+    // that knowledge anywhere else is one that can drift from the one the
+    // analysis uses, and then the waveform on screen and the numbers under it
+    // are different signals.
+    void audio(const drogon::HttpRequestPtr &req,
+               std::function<void(const drogon::HttpResponsePtr &)> &&callback);
+
     void spectralSlice(const drogon::HttpRequestPtr &req,
                        std::function<void(const drogon::HttpResponsePtr &)> &&callback);
 
@@ -77,6 +90,9 @@ private:
     // admit or refuse.
     void AnalyzeImpl(const drogon::HttpRequestPtr &req,
                      std::function<void(const drogon::HttpResponsePtr &)> callback);
+    void AudioImpl(const drogon::HttpRequestPtr &req,
+                   std::function<void(const drogon::HttpResponsePtr &)> callback);
+
     void SpectralSliceImpl(const drogon::HttpRequestPtr &req,
                            std::function<void(const drogon::HttpResponsePtr &)> callback);
 

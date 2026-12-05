@@ -96,6 +96,8 @@ Json::Value EnergySchema() {
 }  // namespace
 
 void RegisterZcr(Registry& r);   // analyzers/zcr.cpp
+void RegisterSpectrogram(Registry& r);  // analyzers/spectrogram.cpp
+void RegisterF0(Registry& r);           // analyzers/f0.cpp
 
 void RegisterBuiltinAnalyzers(Registry& r) {
     AnalyzerSpec energy;
@@ -143,6 +145,8 @@ void RegisterBuiltinAnalyzers(Registry& r) {
     r.Add(std::move(pcm));
 
     RegisterZcr(r);
+    RegisterSpectrogram(r);
+    RegisterF0(r);
 }
 
 }  // namespace xkl::analysis
