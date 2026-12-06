@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.18) # find_path/find_library take REQUIRED from 3.18
 project(xkl-ws C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -13,14 +13,44 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # non-standard paths, so it fails to find the actually-installed
 # libmysqlclient.so. Pre-seed the cache vars it looks for so it short-circuits
 # instead of re-searching.
-set(MYSQL_LIBRARIES /usr/lib/x86_64-linux-gnu/libmysqlclient.so CACHE FILEPATH "" FORCE)
-set(MYSQL_INCLUDE_DIRS /usr/include/mysql CACHE PATH "" FORCE)
+if(EXISTS /usr/lib/x86_64-linux-gnu/libmysqlclient.so AND EXISTS /usr/include/mysql)
+    set(MYSQL_LIBRARIES /usr/lib/x86_64-linux-gnu/libmysqlclient.so CACHE FILEPATH "" FORCE)
+    set(MYSQL_INCLUDE_DIRS /usr/include/mysql CACHE PATH "" FORCE)
+elseif(UNIX AND NOT APPLE)
+    message(STATUS "no libmysqlclient at the x86_64 Ubuntu path: if find_package(Drogon) fails in FindMySQL, "
+                   "set MYSQL_LIBRARIES and MYSQL_INCLUDE_DIRS for this machine")
+endif()
 
 find_package(Threads REQUIRED)
 find_package(Drogon CONFIG REQUIRED)
 find_package(yaml-cpp REQUIRED)
 find_package(CURL REQUIRED)
 find_package(OpenSSL REQUIRED)
+
+# jsoncpp: Ubuntu puts its header under /usr/include/jsoncpp and names the library
+# `jsoncpp`; vcpkg and Homebrew name it differently and put json/json.h on the
+# default path. Look for the header and the library, and expose one target.
+find_path(JSONCPP_INCLUDE_DIR json/json.h PATH_SUFFIXES jsoncpp REQUIRED)
+find_library(JSONCPP_LIBRARY NAMES jsoncpp jsoncpp_static jsoncpp_lib REQUIRED)
+add_library(xkl-jsoncpp INTERFACE)
+target_include_directories(xkl-jsoncpp INTERFACE ${JSONCPP_INCLUDE_DIR})
+target_link_libraries(xkl-jsoncpp INTERFACE ${JSONCPP_LIBRARY})
+
+# soxr: the header is not on every platform's default include path (Homebrew).
+find_path(SOXR_INCLUDE_DIR soxr.h REQUIRED)
+
+# The legacy C is built the way the original was (-std=gnu89, see below). MSVC has
+# no such switch; GCC alone knows -Wno-stringop-overflow.
+if(MSVC)
+    set(XKL_LEGACY_C_FLAGS "")
+    set(XKL_LEGACY_C_QUIET_COMMENTS "")
+else()
+    set(XKL_LEGACY_C_QUIET_COMMENTS -Wno-comment)
+    set(XKL_LEGACY_C_FLAGS -std=gnu89 -Wno-unused-result)
+    if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+        list(APPEND XKL_LEGACY_C_FLAGS -Wno-stringop-overflow)
+    endif()
+endif()
 
 # ---------------------------------------------------------------------------
 # libxkl-core: the original xkl analysis numerics, minimally modified.
@@ -60,11 +90,7 @@ add_library(xkl-core STATIC
     legacy/xkl/xklspec_analysis.c
 )
 target_include_directories(xkl-core PUBLIC legacy/common legacy/xkl)
-target_compile_options(xkl-core PRIVATE
-    -std=gnu89
-    -Wno-unused-result
-    -Wno-stringop-overflow
-)
+target_compile_options(xkl-core PRIVATE ${XKL_LEGACY_C_FLAGS})
 target_link_libraries(xkl-core PUBLIC m)
 
 add_executable(xkl-ws
@@ -112,8 +138,7 @@ add_library(xkl-lspecto-reference STATIC
     src/core/xkl_core_config.c
 )
 target_include_directories(xkl-lspecto-reference PUBLIC legacy/lspecto legacy/common src/core)
-target_compile_options(xkl-lspecto-reference PRIVATE
-    -std=gnu89 -Wno-unused-result -Wno-stringop-overflow)
+target_compile_options(xkl-lspecto-reference PRIVATE ${XKL_LEGACY_C_FLAGS})
 # lspecto's getspec() calls pcode(), which lives in common/spectrum.c - shared
 # by both trees and shipped in xkl-core. So the reference tree depends on the
 # library rather than duplicating it; linking both gives one copy of common/.
@@ -129,7 +154,7 @@ add_library(xkl-io STATIC
     src/io/digest.cpp
     src/io/resample.cpp
 )
-target_include_directories(xkl-io PUBLIC src/io)
+target_include_directories(xkl-io PUBLIC src/io ${SOXR_INCLUDE_DIR})
 target_link_libraries(xkl-io PUBLIC xkl-core OpenSSL::Crypto ${SOXR_LIB})
 
 # Lets tests/python exercise every container format without linking C++.
@@ -167,11 +192,19 @@ target_link_libraries(resample_probe PRIVATE xkl-io)
 # build requirement for the service - libarrow-dev, an apt package (C12).
 # ---------------------------------------------------------------------------
 find_package(Arrow REQUIRED)
+# The shared library where there is one (apt, Homebrew); a build that only has the static one
+# (vcpkg's static triplets) gets that. The static branch is not yet exercised: Ubuntu's own
+# static Arrow does not link without the libraries it was built with (mimalloc).
+if(TARGET Arrow::arrow_shared)
+    set(XKL_ARROW_TARGET Arrow::arrow_shared)
+else()
+    set(XKL_ARROW_TARGET Arrow::arrow_static)
+endif()
 # The command line, and reading the YAML configuration as JSON when it has to be changed
 # before Drogon sees it. Kept out of main.cpp so it can be tested without a server.
 add_library(xkl-cli STATIC src/service/cli.cpp)
-target_include_directories(xkl-cli PUBLIC src/service /usr/include/jsoncpp)
-target_link_libraries(xkl-cli PUBLIC jsoncpp yaml-cpp)
+target_include_directories(xkl-cli PUBLIC src/service)
+target_link_libraries(xkl-cli PUBLIC xkl-jsoncpp yaml-cpp)
 
 # log_policy.cpp is here rather than beside the Drogon wiring so the rule can
 # be tested with no server, no port and no framework in the way. access_log.cpp,
@@ -197,17 +230,16 @@ add_library(xkl-analysis STATIC
     src/analysis/analyzers/f0.cpp
 )
 target_include_directories(xkl-analysis PUBLIC src/analysis src/analysis/analyzers legacy/xkl)
-target_link_libraries(xkl-analysis PUBLIC Arrow::arrow_shared jsoncpp xkl-io xkl-core)
-target_include_directories(xkl-analysis PUBLIC /usr/include/jsoncpp)
+target_link_libraries(xkl-analysis PUBLIC ${XKL_ARROW_TARGET} xkl-jsoncpp xkl-io xkl-core)
 
 # Decode + analyse + emit: the M2 chain end to end, minus HTTP.
 add_executable(analyze_probe tools/analyze_probe.cpp)
-target_link_libraries(analyze_probe PRIVATE xkl-analysis xkl-io jsoncpp)
+target_link_libraries(analyze_probe PRIVATE xkl-analysis xkl-io xkl-jsoncpp)
 
 # characterize drives BOTH trees - that is its job.
 add_executable(characterize tests/characterize.c)
 target_link_libraries(characterize PRIVATE xkl-analysis xkl-core xkl-lspecto-reference)
-target_compile_options(characterize PRIVATE -std=gnu89 -Wno-unused-result)
+target_compile_options(characterize PRIVATE ${XKL_LEGACY_C_FLAGS})
 
 # Tree equivalence: the xkl analysis functions against their lspecto
 # counterparts, same inputs in, outputs compared value by value. This is what
@@ -215,7 +247,7 @@ target_compile_options(characterize PRIVATE -std=gnu89 -Wno-unused-result)
 # claim, and it must keep passing as XSPECTRO grows.
 add_executable(xkl_vs_lspecto tests/xkl-vs-lspecto.c)
 
-target_compile_options(xkl_vs_lspecto PRIVATE -std=gnu89 -Wno-unused-result -Wno-comment)
+target_compile_options(xkl_vs_lspecto PRIVATE ${XKL_LEGACY_C_FLAGS} ${XKL_LEGACY_C_QUIET_COMMENTS})
 # lspecto's makefbank keeps its name; the xkl one is renamed by a macro in
 # xklspec_types.h, so both link. The harness #undefs it to reach both.
 target_link_libraries(xkl_vs_lspecto PRIVATE xkl-core xkl-lspecto-reference)
@@ -225,11 +257,11 @@ target_link_libraries(xkl_vs_lspecto PRIVATE xkl-core xkl-lspecto-reference)
 if(XKL_WS_BUILD_ARROW_EXAMPLE)
     find_package(Arrow REQUIRED)
     add_executable(arrow_v2_writer examples/arrow_v2_writer.cpp)
-    target_link_libraries(arrow_v2_writer PRIVATE Arrow::arrow_shared)
+    target_link_libraries(arrow_v2_writer PRIVATE ${XKL_ARROW_TARGET})
 
     # End-to-end: real analysis from libxkl-core, emitted as schema v2.
     add_executable(analyze_to_arrow examples/analyze_to_arrow.cpp)
-    target_link_libraries(analyze_to_arrow PRIVATE xkl-core xkl-lspecto-reference Arrow::arrow_shared)
+    target_link_libraries(analyze_to_arrow PRIVATE xkl-core xkl-lspecto-reference ${XKL_ARROW_TARGET})
 endif()
 
 if(XKL_WS_BUILD_S3_SMOKETEST)
