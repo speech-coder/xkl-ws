@@ -24,7 +24,7 @@ from xklws_test_support import REPO, WAVE_DIR
 
 DECODE = REPO / "build" / "decode_probe"
 ANALYZE = REPO / "build" / "analyze_probe"
-SYN_DIR = REPO / "legacy" / "syn"
+KLATT_DIR = REPO / "tests" / "fixtures" / "klatt"   # a native-format .wav from xkl (see legacy/xkl/PROVENANCE.md)
 
 try:
     import numpy as np
@@ -35,7 +35,7 @@ except ImportError:  # pragma: no cover
 
 CASES = [
     (WAVE_DIR / "xkl-caldo-ghiaccio.wav", 16000),
-    (SYN_DIR / "prosyn.wav", 10000),
+    (KLATT_DIR / "prosyn.wav", 10000),
 ]
 WINDOW_MS, HOP_MS = 25.0, 10.0
 

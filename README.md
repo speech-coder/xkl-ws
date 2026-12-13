@@ -21,7 +21,7 @@ from:
 
 - `common/` — spectrum analysis and WAV I/O primitives — **built**
 - `lspecto/` — formant/LPC spectrum/F0 analysis — **built**
-- `syn/` — the KLSYN93 synthesizer — reference only, deferred
+- `syn/` — the KLSYN93 synthesizer — **not included** (never built); it is in [xkl](https://github.com/lucadn/xkl) under `src/xkl_linux/syn/`
 - `xkl/` — the Motif app's own analysis — **staged, not built**, see below
 
 Licensed MIT (see `LICENSE`), same as the original xkl repository, which
@@ -91,20 +91,22 @@ script):
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `S2_SERVER_USER` | `devkey` | access key — must match `custom_config.s3.access_key` in `config/config.yaml` |
-| `S2_SERVER_PASSWORD` | `devsecret123` | secret key — must match `custom_config.s3.secret_key` |
+| `S2_SERVER_USER` | `fake-access-key` | access key — must match `custom_config.s3.access_key` in `config/config.yaml` |
+| `S2_SERVER_PASSWORD` | `fake-secret-key-not-for-real-use` | secret key — must match `custom_config.s3.secret_key` |
 | `S2_SERVER_BUCKETS` | `xkl-dev` | bucket(s) auto-created on startup |
-| `S2_SERVER_ROOT` | `/mnt/d/Officina/data` | where object data actually lives on disk |
+| `S2_SERVER_ROOT` | `~/xkl-ws-data` | where object data actually lives on disk (to keep using data somewhere else, export this before starting the server) |
+| `S2_SERVER_LISTEN` | `127.0.0.1:9000` | S3 API address (`s2-server` itself defaults to `:9000`, all interfaces) |
+| `S2_SERVER_CONSOLE_LISTEN` | `127.0.0.1:9001` | web console address (`s2-server` itself defaults to `:9001`, all interfaces) |
 
-`S2_SERVER_ROOT` points at `D:\Officina\data` (Windows) via WSL's `/mnt/d`
-DrvFs mount, so the data is browsable from both Ubuntu and Windows Explorer.
-Two things worth knowing about that drive specifically:
-- It's **exFAT** (a Samsung T5 portable SSD), which lacks POSIX permissions/
-  symlinks that WSL tries to synthesize — `ls -la` on `/mnt/d` directly can
-  throw `Operation not supported`, but plain file read/write (all `s2-server`
-  actually needs) works fine; verified end-to-end via `smoketest/run.sh`.
-- It's a **removable drive** — if it's unplugged, `s2-server` won't be able
-  to read/write and will error until it's reconnected.
+The access and secret keys are made-up values and protect nothing. The script binds both listeners to loopback
+(`127.0.0.1`) so only this machine can reach them; `s2-server` on its own listens on all interfaces, so if you start it
+by hand, set `S2_SERVER_LISTEN` and `S2_SERVER_CONSOLE_LISTEN` to loopback addresses too. A real deployment sets its own
+keys through the environment and `config/config.yaml`.
+
+If `S2_SERVER_ROOT` is on a Windows drive under WSL (`/mnt/<letter>/...`), two things are worth knowing:
+- An exFAT drive lacks the POSIX permissions and symlinks that WSL tries to synthesize, so `ls -la` there can throw
+  `Operation not supported`; plain file read/write (all `s2-server` actually needs) works.
+- A removable drive that is unplugged makes `s2-server` error until it is reconnected.
 
 `stop-s2-server.sh` uses `pkill -x` (exact process-name match), not `-f` —
 `pkill -f` matches against the *full command line* of every process, which

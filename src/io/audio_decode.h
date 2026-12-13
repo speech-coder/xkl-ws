@@ -6,7 +6,7 @@
 // three container formats this corpus uses. Extension-based detection is wrong
 // here: of the files surveyed, only four are RIFF - heavens_standard.wav,
 // heavens_ms.wav, xkl-caldo-ghiaccio.wav and LDN_II_1.wav. Everything else
-// (heavens.wav, every *_kl.wav, all of syn/) uses the native Klatt-lineage
+// (heavens.wav, every *_kl.wav, the synthesiser's output files) uses the native Klatt-lineage
 // container with a .wav extension. See docs/xkl-ws-implementation.md section 9.2.
 //
 // What this adds over the C function:

@@ -60,7 +60,7 @@ custom_config:
   s3:
     endpoint: "http://localhost:9000"
     region: "us-east-1"
-    access_key: "devkey"
-    secret_key: "devsecret123"
+    access_key: "fake-access-key"
+    secret_key: "fake-secret-key-not-for-real-use"
     bucket: "xkl-dev"
 

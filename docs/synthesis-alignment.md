@@ -28,7 +28,7 @@ here, since the corpus is Italian.
 
 ## What exists, and what does not
 
-`legacy/syn/` is **KLSYN88/93: parameters to waveform, and nothing else.**
+`syn/` (upstream xkl, `src/xkl_linux/syn/`; it was copied into `legacy/syn/` and removed from this repository because nothing built it) is **KLSYN88/93: parameters to waveform, and nothing else.**
 ~5,250 lines. It consumes a `.doc` parameter track — the 60 controls in
 `default60.con`, each marked `C` (constant) or `v` (varies per frame) — and
 produces audio. `sample_text.doc` contains the string "Happy birthday John",
@@ -146,7 +146,7 @@ Nothing extra is needed to store aligner output. It is annotation tiers with
 Roughly independent, and in rough order of value per unit of effort:
 
 1. **Phoneme-target table for Italian**, emitting a feature-space template.
-   Unlocks alignment without touching `syn/`.
+   Unlocks alignment without touching `syn/` (upstream xkl).
 2. **DTW aligner** over formant tracks, band-constrained, with confidences.
    Output is tiers per W8.
 3. **Port KLSYN93** — same discipline as `port-xklspec.md`: verbatim
@@ -156,6 +156,6 @@ Roughly independent, and in rough order of value per unit of effort:
 4. **Two voices**, LF source, female second because it is harder.
 5. **Iterate the alignment** using the synthesiser rather than the template.
 
-Step 3 carries the licensing note in W20: `syn/synparwav.c` is the file with the
+Step 3 carries the licensing note in W20: `syn/synparwav.c` (upstream xkl, not in this repository) is the file with the
 1988 Dennis Klatt copyright, and it is the one thing `POST /synthesize` cannot
 ship without.

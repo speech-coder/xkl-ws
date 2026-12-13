@@ -5,10 +5,14 @@
 #   S2_SERVER_ROOT=/somewhere/else ./scripts/start-s2-server.sh
 set -euo pipefail
 
-S2_SERVER_USER="${S2_SERVER_USER:-devkey}"
-S2_SERVER_PASSWORD="${S2_SERVER_PASSWORD:-devsecret123}"
+S2_SERVER_USER="${S2_SERVER_USER:-fake-access-key}"
+S2_SERVER_PASSWORD="${S2_SERVER_PASSWORD:-fake-secret-key-not-for-real-use}"
 S2_SERVER_BUCKETS="${S2_SERVER_BUCKETS:-xkl-dev}"
-S2_SERVER_ROOT="${S2_SERVER_ROOT:-/mnt/d/officina/data}"
+S2_SERVER_ROOT="${S2_SERVER_ROOT:-$HOME/xkl-ws-data}"
+# s2-server listens on all interfaces (:9000, :9001) unless told otherwise;
+# bind both to loopback so the fake keys cannot be used from the network.
+S2_SERVER_LISTEN="${S2_SERVER_LISTEN:-127.0.0.1:9000}"
+S2_SERVER_CONSOLE_LISTEN="${S2_SERVER_CONSOLE_LISTEN:-127.0.0.1:9001}"
 S2_BIN="${S2_BIN:-$HOME/go/bin/s2-server}"
 LOG_FILE="${LOG_FILE:-/tmp/s2-server.log}"
 
@@ -20,6 +24,7 @@ fi
 
 if pgrep -x s2-server > /dev/null; then
     echo "s2-server is already running (pid $(pgrep -x s2-server))"
+    echo "  (it keeps the keys and data folder it was started with; run scripts/stop-s2-server.sh first to change them)"
     exit 0
 fi
 
@@ -29,6 +34,8 @@ S2_SERVER_USER="$S2_SERVER_USER" \
 S2_SERVER_PASSWORD="$S2_SERVER_PASSWORD" \
 S2_SERVER_BUCKETS="$S2_SERVER_BUCKETS" \
 S2_SERVER_ROOT="$S2_SERVER_ROOT" \
+S2_SERVER_LISTEN="$S2_SERVER_LISTEN" \
+S2_SERVER_CONSOLE_LISTEN="$S2_SERVER_CONSOLE_LISTEN" \
     nohup "$S2_BIN" > "$LOG_FILE" 2>&1 &
 disown
 

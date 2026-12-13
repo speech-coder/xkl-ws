@@ -247,9 +247,8 @@ built, not the stale `legacy/*/*.o` from an older Makefile build.
   Build and run commands go through `wsl -d Ubuntu`.
 - **Editing a shell script through the Windows path clears its executable bit.**
   `chmod +x` afterwards.
-- `S2_SERVER_ROOT` defaults to `/mnt/d/Officina/data`, an **exFAT removable
-  drive**. `ls -la` on it can throw `Operation not supported` (no POSIX
-  permissions), but plain read/write works. If the drive is unplugged,
-  `s2-server` errors until it is reconnected.
-- The repo is `speech-coder/xkl-ws` (private). `speech-coder/xkl` is the
+- `S2_SERVER_ROOT` defaults to `~/xkl-ws-data`. If you point it at an exFAT or removable drive under WSL, `ls -la` there can
+  throw `Operation not supported` (no POSIX permissions) but plain read/write works, and an unplugged drive makes
+  `s2-server` error until it is reconnected.
+- The repo is `speech-coder/xkl-ws`. `speech-coder/xkl` (upstream `lucadn/xkl`) is the
   read-only legacy original.

@@ -24,7 +24,7 @@ from pathlib import Path
 from xklws_test_support import REPO, WAVE_DIR
 
 PROBE = REPO / "build" / "analyze_probe"
-SYN_DIR = REPO / "legacy" / "syn"
+KLATT_DIR = REPO / "tests" / "fixtures" / "klatt"   # a native-format .wav from xkl (see legacy/xkl/PROVENANCE.md)
 
 try:
     import pyarrow as pa
@@ -34,7 +34,7 @@ except ImportError:  # pragma: no cover
 # One file per container format, with what the decoder should find.
 CASES = [
     (WAVE_DIR / "xkl-caldo-ghiaccio.wav", "riff", 16000, 91000),
-    (SYN_DIR / "prosyn.wav", "klatt-native", 10000, 5000),
+    (KLATT_DIR / "prosyn.wav", "klatt-native", 10000, 5000),
 ]
 
 WINDOW_MS = 25.0

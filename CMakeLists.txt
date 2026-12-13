@@ -61,7 +61,7 @@ endif()
 #   lspecto/lspscrip.c  PostScript/script output
 #   common/wavaudio.c   /dev/audio device I/O (superseded by browser capture, C2)
 #   common/getargs.c    CLI argument parsing
-#   syn/                KLSYN93 synthesiser - deferred, and 432 more globals
+#   syn/                KLSYN93 synthesiser - deferred, and 432 more globals (not in this repository: see legacy/xkl/PROVENANCE.md)
 #
 # -std=gnu89 matches the original build (legacy/../Makefile.vars). Unlike the
 # full legacy build this subset does NOT need -fcommon: it only references the

@@ -36,6 +36,35 @@ rather than reading: `quickspec` ends at **1600**, not 1756 (the remainder of
 that span was `makefbank`), and `spatfilt` is **dead code** inside the block
 comment at 1852–1876.
 
+## Who wrote this, and under what licence
+
+The code under `legacy/` descends from the speech tools Dennis H. Klatt built at MIT, and reached this repository
+through the xkl project. In order:
+
+| Part | Who | What the files say |
+|---|---|---|
+| The linear-prediction routines `pcode()` and `srsolv()` (`common/spectrum.c`) | M. R. Portnoff, MIT, 1974 (the file spells the name two ways: Portinoff, Portnoff) | The original algorithms. `srsolv`'s header says it was "adapted from IBM SSP/V3 matrix factoring subroutine": IBM's Scientific Subroutine Package. |
+| The same two routines, as `LPCSUBS.FOR` | Dennis H. Klatt, MIT (`PCODE.FOR` and `SRSOLV.FOR`, "VERSION 1, 12/20/78"; combined 5-Mar-84) | Klatt's own adaptation, the version xkl carries. |
+| Their translation from Fortran to C | a contributor named in the RCS logs only as "krishna" (1998) | `common/spectrum.c` is the f2c-style translation; `common/getargs.*`, `wavaudio.*`, `wavdata.*`, `wavio.*`, `lspecto/lsp.*` carry the same RCS logs (1998 to 2000). |
+| `lspecto/` and the `xkl/` analysis | Dennis H. Klatt and the xkl developers at MIT | `lspecto/lspscrip.c`: "Copyright 1987 by Dennis H. Klatt". The headers of the other files carry history, not a licence. |
+| The xkl project as published | MIT and Sapienza University of Rome; Luca De Nardis publishes it as `lucadn` (https://github.com/lucadn/xkl) | MIT License, Copyright (c) 2026 lucadn. |
+| xkl and xkl-ws, since June 2026 | Giovanni Flammia (speech-coder@pm.me), current maintainer of both | xkl-ws is his port of xkl's analysis to a web service; his xkl fork is https://github.com/speech-coder/xkl. |
+
+The KLSYN88/93 synthesiser (`syn/`: `synparwav.c` "Copyright 1988 by Dennis H. Klatt", `synscrip.c` 1987) was copied
+into this repository once, never built, and has been removed; it is in xkl under `src/xkl_linux/syn/`.
+
+**Licence.** The repository owner states (this is a statement, not a document: see the last sentence) that all the authors of the xkl project agree to its MIT licence: its
+maintainer, Luca De Nardis; the MIT Technology Licensing Office, for Klatt's work at MIT; and Sapienza University of
+Rome. The files here are copies of xkl's, so they are covered by whatever covers xkl's, which the owner states includes
+the Portnoff and IBM-derived routines as they are in xkl. Still to do: archive the written grant from the MIT Technology Licensing Office in this
+repository (or say where it is kept), so that the statement above has its document next to it.
+
+**Differences from xkl.** Two files differ from xkl's, both by a few lines and both meant to change no number:
+`common/spectrum.c` makes the local variables of `pcode()` and `srsolv()` automatic instead of `static` (so that two
+analyses can run at once), and `common/wavio.c` makes two lookup tables `const`. The rest is byte-identical, checked
+against xkl on 2026-12 (repeat it with `diff -r legacy/common ~/xkl/src/xkl_linux/common`, and the same for `lspecto`). `xkl/xkl_cbskrt.h`, `xkl/xklspec_analysis.c` and `xkl/xklspec_types.h` are new; see the table
+above.
+
 ## Why this tree and not `lspecto/`
 
 `C5` in `docs/xkl-ws-implementation.md` chose `lspecto/` on the reasoning that

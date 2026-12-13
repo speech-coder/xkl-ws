@@ -214,7 +214,7 @@ end: one worker with a queue of two accepted exactly three requests from a
 **[`synthesis-alignment.md`](synthesis-alignment.md)** — label a recording by
 synthesising a labelled reference from its known text and warping it on with
 DTW. Not scheduled. Written down because the key finding is easy to lose:
-`legacy/syn/` is KLSYN88/93 *parameters to waveform only*, with no text front
+`syn/` (upstream xkl, `src/xkl_linux/syn/`; no longer copied here) is KLSYN88/93 *parameters to waveform only*, with no text front
 end, and the plan turns on DTW absorbing duration error so no front end is
 needed.
 
@@ -224,5 +224,5 @@ needed.
   and run commands go through `wsl -d Ubuntu`.
 - **Editing a shell script through the Windows path clears its executable
   bit.** `chmod +x` afterwards.
-- The repo is `speech-coder/xkl-ws` (private). The legacy original is
+- The repo is `speech-coder/xkl-ws`. The legacy original is
   `speech-coder/xkl`, read-only reference.

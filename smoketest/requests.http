@@ -3,6 +3,9 @@
 ### Prerequisites: s2-server running on :9000, xkl-ws running on :3000 (see README.md).
 
 @baseUrl = http://localhost:3000
+# The waveforms are in a checkout of https://github.com/lucadn/xkl at ~/xkl. If your editor does not see $HOME (for
+# instance VS Code on Windows without Remote-WSL), write the folder out, e.g. file:///home/you/xkl/src/xkl_linux/WAVEFORMS.
+@waveDir = file://{{$processEnv HOME}}/xkl/src/xkl_linux/WAVEFORMS
 
 ### 1. Health check
 # Expect: 200, {"status":"ok"}
@@ -47,7 +50,7 @@ POST {{baseUrl}}/analyze
 Content-Type: application/json
 
 {
-  "source": { "uri": "file:///home/giovanni/xkl/src/xkl_linux/WAVEFORMS/heavens.wav" },
+  "source": { "uri": "{{waveDir}}/heavens.wav" },
   "analyses": [ { "type": "energy", "params": { "window_ms": 25, "hop_ms": 10 } } ]
 }
 
@@ -60,7 +63,7 @@ Content-Type: application/json
 Accept: application/vnd.apache.arrow.stream
 
 {
-  "source": { "uri": "file:///home/giovanni/xkl/src/xkl_linux/WAVEFORMS/heavens.wav" },
+  "source": { "uri": "{{waveDir}}/heavens.wav" },
   "analyses": [ { "type": "energy" } ]
 }
 
@@ -72,7 +75,7 @@ POST {{baseUrl}}/analyze
 Content-Type: application/json
 
 {
-  "source": { "uri": "file:///home/giovanni/xkl/src/xkl_linux/WAVEFORMS/heavens.wav",
+  "source": { "uri": "{{waveDir}}/heavens.wav",
               "resample_to": 16000 },
   "analyses": [ { "type": "energy" } ]
 }
@@ -83,7 +86,7 @@ POST {{baseUrl}}/analyze
 Content-Type: application/json
 
 {
-  "source": { "uri": "file:///home/giovanni/xkl/src/xkl_linux/WAVEFORMS/heavens.wav" },
+  "source": { "uri": "{{waveDir}}/heavens.wav" },
   "analyses": [ { "type": "nosuch" } ]
 }
 
@@ -95,7 +98,7 @@ POST {{baseUrl}}/analyze
 Content-Type: application/json
 
 {
-  "source": { "uri": "file:///home/giovanni/xkl/src/xkl_linux/WAVEFORMS/heavens.wav" },
+  "source": { "uri": "{{waveDir}}/heavens.wav" },
   "analyses": [ { "type": "energy", "params": { "window_ms": 10, "hop_ms": 99 } } ]
 }
 
@@ -124,7 +127,7 @@ POST {{baseUrl}}/spectral-slice
 Content-Type: application/json
 
 {
-  "source": { "uri": "file:///home/giovanni/xkl/src/xkl_linux/WAVEFORMS/xkl-caldo-ghiaccio.wav" },
+  "source": { "uri": "{{waveDir}}/xkl-caldo-ghiaccio.wav" },
   "t0_ms": 836.94,
   "window_ms": 25.6,
   "representation": "smoothed"
@@ -138,7 +141,7 @@ POST {{baseUrl}}/spectral-slice
 Content-Type: application/json
 
 {
-  "source": { "uri": "file:///home/giovanni/xkl/src/xkl_linux/WAVEFORMS/xkl-caldo-ghiaccio.wav" },
+  "source": { "uri": "{{waveDir}}/xkl-caldo-ghiaccio.wav" },
   "t0_ms": 847.19,
   "representation": "lpc"
 }

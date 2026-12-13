@@ -32,7 +32,7 @@ from pathlib import Path
 from xklws_test_support import REPO, WAVE_DIR
 
 PROBE = REPO / "build" / "analyze_probe"
-SYN_DIR = REPO / "legacy" / "syn"
+KLATT_DIR = REPO / "tests" / "fixtures" / "klatt"   # a native-format .wav from xkl (see legacy/xkl/PROVENANCE.md)
 
 CASES = [
     (WAVE_DIR / "heavens.wav", 10000),

@@ -282,7 +282,7 @@ code. The code actually being ported carries **74**, split 40 function-local
 static / 34 file-scope. Nothing lands in tier 3; no analyzer looks like it needs
 `serialized: true` on current evidence.
 
-**`syn/` is a different story, and it is not on the M1–M4 path.** The Klatt
+**`syn/` (upstream xkl only; not in this repository) is a different story, and it is not on the M1–M4 path.** The Klatt
 synthesizer adds 432 more mutable globals (`synparwav.o` alone has 233, all
 file-scope; `syn.o` 115), which is characteristic of that codebase's design.
 `POST /synthesize` is deferred, and when it arrives it is the one component that
@@ -628,7 +628,7 @@ all exist. There is no rename milestone: the project keeps its name.
 
 M1 is no longer archaeology. The survey put the analysis surface at roughly 1,670
 lines of X11-free C (**C5**), and the existing `xkl-ws/legacy/` original xkl already
-made the right inclusion choice by taking `common/`, `lspecto/`, and `syn/` while
+made the right inclusion choice by taking `common/`, `lspecto/`, and `syn/` (the last since removed, unused) while
 leaving `xkl/` behind. The remaining risk there is reentrancy, not portability.
 
 The **range-equivalence test in M3 is the load-bearing one** for everything the
@@ -649,8 +649,8 @@ input only.
 
 1. **Can the legacy analysis sources be integrated without Motif / microphone /
    speaker dependencies?** — *Partly answered.* `lspecto/` carries no X11
-   dependency (**C5**), and `common/`, `lspecto/`, `syn/` are already copied into
-   `legacy/` with `xkl/` (Motif throughout) excluded. The LPC entry point is
+   dependency (**C5**), and `common/`, `lspecto/`, `syn/` were copied into
+   `legacy/` (`syn/` has since been removed: nothing built it) with `xkl/` (Motif throughout) excluded. The LPC entry point is
    `pcode()` in `common/spectrum.c`, not a function named `lpc()`. What remains
    genuinely unknown is **reentrancy**, not portability: the file-scope-globals
    audit in §3 is still the largest single unknown in this plan and is what M1
@@ -660,7 +660,7 @@ input only.
    changes the plan.* **Most legacy `.wav` files are not RIFF WAV.** Of the 15
    surveyed, only four are: `heavens_standard.wav` and `heavens_ms.wav`
    (10 kHz), `xkl-caldo-ghiaccio.wav` (16 kHz), and `LDN_II_1.wav` (44.1 kHz).
-   The rest — `heavens.wav`, every `*_kl.wav`, and all of `syn/*.wav` — use the
+   The rest — `heavens.wav`, every `*_kl.wav`, and the synthesiser's `.wav` outputs — use the
    native Klatt-lineage container with a `.wav` extension.
 
    The reader survived the copy: `common/wavio.c` dispatches

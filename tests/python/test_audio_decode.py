@@ -15,14 +15,14 @@ import unittest
 from xklws_test_support import REPO, WAVE_DIR
 
 PROBE = REPO / "build" / "decode_probe"
-SYN_DIR = REPO / "legacy" / "syn"
+KLATT_DIR = REPO / "tests" / "fixtures" / "klatt"   # a native-format .wav from xkl (see legacy/xkl/PROVENANCE.md)
 
 # path -> (container, rate_hz, frames)
 EXPECTED = {
     WAVE_DIR / "xkl-caldo-ghiaccio.wav": ("riff", 16000, 91000),
     WAVE_DIR / "heavens_standard.wav": ("riff", 10000, 22500),
     WAVE_DIR / "heavens.wav": ("klatt-native", 10000, 22500),
-    SYN_DIR / "prosyn.wav": ("klatt-native", 10000, 5000),
+    KLATT_DIR / "prosyn.wav": ("klatt-native", 10000, 5000),
 }
 
 
