@@ -28,11 +28,6 @@ if [ ! -x "$BINARY" ]; then
     exit 1
 fi
 
-if ! curl -s -o /dev/null --max-time 1 http://localhost:9000/ 2>/dev/null; then
-    echo "warning: s2-server doesn't seem reachable on :9000 - waveform state reads/writes will fail" >&2
-    echo "  start it with: ./scripts/start-s2-server.sh" >&2
-fi
-
 nohup "$BINARY" > "$LOG_FILE" 2>&1 &
 disown
 

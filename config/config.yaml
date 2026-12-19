@@ -23,8 +23,8 @@ app:
     log_level: INFO
 
 # App-specific settings, read at runtime via app().getCustomConfig().
-# Local dev values here point at s2-server; production deployment swaps
-# these for Garage endpoint/credentials - no code change required.
+# The S3 values below are placeholders: set the endpoint, bucket and keys of the
+# S3-compatible server you use. No code change required.
 custom_config:
   # Section 5's limits. The work pool runs the DSP so that Drogon's event loops
   # never block on it - measured: doing the analysis inline took GET /health
@@ -58,9 +58,9 @@ custom_config:
     large_bytes: 1048576
 
   s3:
-    endpoint: "http://localhost:9000"
+    endpoint: "https://s3.example.org"
     region: "us-east-1"
-    access_key: "fake-access-key"
-    secret_key: "fake-secret-key-not-for-real-use"
-    bucket: "xkl-dev"
+    access_key: "your-access-key"
+    secret_key: "your-secret-key"
+    bucket: "your-bucket"
 

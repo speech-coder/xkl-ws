@@ -14,7 +14,7 @@
 # numbers have actually been reviewed.
 #
 # The HTTP smoke test is separate (smoketest/run.sh) because it needs xkl-ws
-# and s2-server running.
+# running.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

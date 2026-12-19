@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Headless end-to-end smoke test for xkl-ws. Assumes s2-server and xkl-ws
+# Headless end-to-end smoke test for xkl-ws. Assumes xkl-ws
 # are already running (see README.md in this directory for how to start
 # them). Exits 0 if all checks pass, 1 otherwise.
 set -u

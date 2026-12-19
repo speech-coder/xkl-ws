@@ -4,13 +4,13 @@
 
 // Minimal S3-compatible object client (PUT/GET only), signing requests with
 // AWS Signature Version 4. Works against any S3-compatible endpoint that
-// accepts SigV4-signed path-style requests (S2 locally, Garage in production).
+// accepts SigV4-signed path-style requests (any S3-compatible server).
 class S3Client
 {
 public:
     struct Config
     {
-        std::string endpoint;   // e.g. "http://localhost:9000" (no trailing slash)
+        std::string endpoint;   // e.g. "https://s3.example.org" (no trailing slash)
         std::string region;     // e.g. "us-east-1" (arbitrary for non-AWS endpoints)
         std::string accessKey;
         std::string secretKey;

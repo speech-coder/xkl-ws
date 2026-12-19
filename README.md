@@ -56,61 +56,11 @@ is compiled yet.
 Assumes build dependencies are already installed (see `CMakeLists.txt` for
 what's needed) and you're working from a WSL Ubuntu shell.
 
-### Start / stop s2-server (local S3-compatible storage)
+### S3 storage
 
-```sh
-./scripts/start-s2-server.sh
-./scripts/stop-s2-server.sh
-```
-
-Install `s2-server` once with `go install github.com/mojatter/s2/cmd/s2-server@latest`
-if `~/go/bin/s2-server` doesn't exist yet.
-
-**Where its source lives and how to update it**: `go install` isn't a git
-clone — it fetches the module into Go's module cache, not a working
-checkout you `git pull`:
-- Source: `~/go/pkg/mod/github.com/mojatter/s2@vX.Y.Z/` (read-only — Go
-  treats each cached version as immutable, not something to edit in place).
-- Compiled binary: `~/go/bin/s2-server`, separate from the source above.
-
-To update to the latest release, just re-run the install command:
-
-```sh
-go install github.com/mojatter/s2/cmd/s2-server@latest
-```
-
-This fetches whatever the newest GitHub tag is, caches it as a new
-`s2@vX.Y.Z` entry alongside the old one (old versions aren't auto-deleted),
-and rebuilds `~/go/bin/s2-server` against it. `go clean -modcache` clears
-the whole module cache if you want to prune old versions.
-
-`start-s2-server.sh` is a no-op if it's already running, and prints the S3
-API/console URLs, the data root, and log location once it's up. Defaults
-(overridable by exporting the same-named variable before running the
-script):
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `S2_SERVER_USER` | `fake-access-key` | access key — must match `custom_config.s3.access_key` in `config/config.yaml` |
-| `S2_SERVER_PASSWORD` | `fake-secret-key-not-for-real-use` | secret key — must match `custom_config.s3.secret_key` |
-| `S2_SERVER_BUCKETS` | `xkl-dev` | bucket(s) auto-created on startup |
-| `S2_SERVER_ROOT` | `~/xkl-ws-data` | where object data actually lives on disk (to keep using data somewhere else, export this before starting the server) |
-| `S2_SERVER_LISTEN` | `127.0.0.1:9000` | S3 API address (`s2-server` itself defaults to `:9000`, all interfaces) |
-| `S2_SERVER_CONSOLE_LISTEN` | `127.0.0.1:9001` | web console address (`s2-server` itself defaults to `:9001`, all interfaces) |
-
-The access and secret keys are made-up values and protect nothing. The script binds both listeners to loopback
-(`127.0.0.1`) so only this machine can reach them; `s2-server` on its own listens on all interfaces, so if you start it
-by hand, set `S2_SERVER_LISTEN` and `S2_SERVER_CONSOLE_LISTEN` to loopback addresses too. A real deployment sets its own
-keys through the environment and `config/config.yaml`.
-
-If `S2_SERVER_ROOT` is on a Windows drive under WSL (`/mnt/<letter>/...`), two things are worth knowing:
-- An exFAT drive lacks the POSIX permissions and symlinks that WSL tries to synthesize, so `ls -la` there can throw
-  `Operation not supported`; plain file read/write (all `s2-server` actually needs) works.
-- A removable drive that is unplugged makes `s2-server` error until it is reconnected.
-
-`stop-s2-server.sh` uses `pkill -x` (exact process-name match), not `-f` —
-`pkill -f` matches against the *full command line* of every process, which
-can accidentally match the shell command you just typed to invoke it.
+The waveform-state endpoints (`/v1/waveforms/.../state`) read and write an S3-compatible server. Put its endpoint,
+bucket and keys in `custom_config.s3` of `config/config.yaml`; the values in the repository are placeholders. The
+analysis endpoints and `tests/run-all.sh` do not use S3, and `GET /health` answers without it.
 
 ### Build and run xkl-ws
 
@@ -125,11 +75,10 @@ future web client).
 `start-xkl-ws.sh` is a no-op if it's already running. It otherwise runs
 `cmake --build` first (configuring `build/` if it doesn't exist yet), so
 you're never accidentally running stale code — skip that with `SKIP_BUILD=1`
-if you just want to (re)start the existing binary. It also warns (but
-doesn't block) if `s2-server` isn't reachable on `:9000`, since reads/writes
-will fail without it. Override `BUILD_DIR`/`LOG_FILE` the same way if
-needed. `stop-xkl-ws.sh` uses `pkill -x`, same rationale as
-`stop-s2-server.sh` above.
+if you just want to (re)start the existing binary. Override
+`BUILD_DIR`/`LOG_FILE` if needed. `stop-xkl-ws.sh` uses `pkill -x` (exact
+process-name match), not `-f`, which would match the full command line of
+every process, including the shell command you just typed.
 
 ### Run the offline tests
 
@@ -282,8 +231,8 @@ auto-synced.
 ## Status
 
 MVP in progress: Drogon-based HTTP service reading/writing waveform analysis
-state documents to an S3-compatible endpoint (local dev via
-[S2](https://github.com/mojatter/s2), production via Garage).
+state documents to an S3-compatible endpoint (configured in
+`config/config.yaml`).
 
 ## Command line
 

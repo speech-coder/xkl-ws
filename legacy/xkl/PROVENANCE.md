@@ -53,12 +53,6 @@ through the xkl project. In order:
 The KLSYN88/93 synthesiser (`syn/`: `synparwav.c` "Copyright 1988 by Dennis H. Klatt", `synscrip.c` 1987) was copied
 into this repository once, never built, and has been removed; it is in xkl under `src/xkl_linux/syn/`.
 
-**Licence.** The repository owner states (this is a statement, not a document: see the last sentence) that all the authors of the xkl project agree to its MIT licence: its
-maintainer, Luca De Nardis; the MIT Technology Licensing Office, for Klatt's work at MIT; and Sapienza University of
-Rome. The files here are copies of xkl's, so they are covered by whatever covers xkl's, which the owner states includes
-the Portnoff and IBM-derived routines as they are in xkl. Still to do: archive the written grant from the MIT Technology Licensing Office in this
-repository (or say where it is kept), so that the statement above has its document next to it.
-
 **Differences from xkl.** Two files differ from xkl's, both by a few lines and both meant to change no number:
 `common/spectrum.c` makes the local variables of `pcode()` and `srsolv()` automatic instead of `static` (so that two
 analyses can run at once), and `common/wavio.c` makes two lookup tables `const`. The rest is byte-identical, checked

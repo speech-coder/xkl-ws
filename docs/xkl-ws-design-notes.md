@@ -39,7 +39,7 @@ graph LR
     tests["xkl-test scripts"]
     kvstore["xkl-key-value store"]
     nbstore["annotation store<br/>+ inverted index"]
-    storage["S2 or Garage storage service"]
+    storage["S3-compatible storage service"]
 
     xkl_ws <--> concierge
     concierge <--> svelte_ui

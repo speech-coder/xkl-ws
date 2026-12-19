@@ -50,9 +50,8 @@ cd tests/python && python3 -m unittest test_golden_caldo_ghiaccio -v
 Run the service and its dependencies:
 
 ```sh
-./scripts/start-s2-server.sh     # local S3-compatible storage, :9000
 ./scripts/start-xkl-ws.sh        # builds first unless SKIP_BUILD=1; listens :3000
-./smoketest/run.sh               # HTTP smoke test (needs both of the above)
+./smoketest/run.sh               # HTTP smoke test (needs the service above, and an S3 server configured in `config/config.yaml` for its state steps)
 ```
 
 `smoketest/requests.http` is the same sequence for interactive use via the VS
@@ -247,8 +246,5 @@ built, not the stale `legacy/*/*.o` from an older Makefile build.
   Build and run commands go through `wsl -d Ubuntu`.
 - **Editing a shell script through the Windows path clears its executable bit.**
   `chmod +x` afterwards.
-- `S2_SERVER_ROOT` defaults to `~/xkl-ws-data`. If you point it at an exFAT or removable drive under WSL, `ls -la` there can
-  throw `Operation not supported` (no POSIX permissions) but plain read/write works, and an unplugged drive makes
-  `s2-server` error until it is reconnected.
 - The repo is `speech-coder/xkl-ws`. `speech-coder/xkl` (upstream `lucadn/xkl`) is the
   read-only legacy original.

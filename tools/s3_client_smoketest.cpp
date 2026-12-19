@@ -1,5 +1,5 @@
 // Standalone diagnostic: exercises S3Client's put/get against a running
-// S3-compatible endpoint (S2 locally, Garage in production). Not built by
+// S3-compatible endpoint (any S3-compatible server). Not built by
 // default - enable with -DXKL_WS_BUILD_S3_SMOKETEST=ON.
 //
 // Usage: s3_client_smoketest <endpoint> <region> <accessKey> <secretKey> <bucket>

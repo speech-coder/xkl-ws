@@ -63,7 +63,7 @@ std::vector<std::pair<std::string, std::string>> common_header() {
         {"xkl.format.version",     "2"},
         {"xkl.source.uri",         "file:///corpus/xkl-caldo-ghiaccio.wav"},
         {"xkl.source.capture_rate","16000"},
-        {"xkl.pcm.uri",            "s3://xkl-dev/pcm/caldo-ghiaccio.16k.f32"},
+        {"xkl.pcm.uri",            "s3://your-bucket/pcm/caldo-ghiaccio.16k.f32"},
         {"xkl.pcm.sha256",         "0000000000000000000000000000000000000000000000000000000000000000"},
         {"xkl.pcm.sample_rate",    std::to_string(SAMPLE_RATE)},
         {"xkl.pcm.encoding",       "pcm_f32le"},
