@@ -22,7 +22,7 @@ cd "$REPO" || exit 1
 fail=0
 
 echo "=== build ==="
-targets="xkl-core characterize xkl_vs_lspecto decode_probe analyze_probe resample_probe resample_determinism cache_test work_pool_test log_policy_test cli_test"
+targets="xkl-core characterize xkl_vs_lspecto decode_probe analyze_probe resample_probe resample_determinism cache_test s3_env_test s3_client_test s3_live_test work_pool_test log_policy_test cli_test"
 # The Arrow examples are opt-in; include them only if already configured, so
 # the tests that cover them run instead of skipping.
 if [ -e build/CMakeCache.txt ] && grep -q '^XKL_WS_BUILD_ARROW_EXAMPLE:.*=ON' build/CMakeCache.txt; then
@@ -60,6 +60,18 @@ echo "=== command line (--listen / --config) ==="
 echo
 echo "=== cache ==="
 ./build/cache_test | tail -3 || fail=1
+
+echo
+echo "=== S3 settings from the environment ==="
+./build/s3_env_test | tail -7 || fail=1
+
+echo
+echo "=== S3 client without a server ==="
+./build/s3_client_test | tail -12 || fail=1
+
+echo
+echo "=== S3 round trip (SKIPs without XKLWS_S3_* variables) ==="
+./build/s3_live_test | tail -7 || fail=1
 
 echo
 echo "=== request log policy ==="

@@ -1,5 +1,6 @@
 #include "WaveformStateController.h"
 #include "../docvalidate/DocCheck.h"
+#include "../s3/S3Env.h"
 
 #include <drogon/drogon.h>
 #include <json/json.h>
@@ -28,7 +29,7 @@ WaveformStateController::WaveformStateController()
     cfg.secretKey = s3cfg.get("secret_key", "").asString();
     cfg.bucket = s3cfg.get("bucket", "").asString();
 
-    s3_ = std::make_unique<S3Client>(std::move(cfg));
+    s3_ = std::make_unique<S3Client>(s3ConfigFromEnvironment(std::move(cfg)));
 }
 
 std::string WaveformStateController::stateKey(const std::string &id)
@@ -44,8 +45,14 @@ void WaveformStateController::getState(const HttpRequestPtr &req,
     auto result = s3_->getObject(stateKey(id));
     if (!result.found)
     {
-        auto resp = HttpResponse::newHttpJsonResponse(errorJson("waveform state not found: " + id));
-        resp->setStatusCode(k404NotFound);
+        // 404 only when S3 itself said so; a timeout or an unreachable server
+        // is not "no such state".
+        const int status = S3Client::clientStatusForGet(result);
+        const bool missing = (status == 404);
+        auto resp = HttpResponse::newHttpJsonResponse(
+            errorJson(missing ? "waveform state not found: " + id
+                              : "failed to read waveform state: " + result.error));
+        resp->setStatusCode(status == 404 ? k404NotFound : status == 504 ? k504GatewayTimeout : k502BadGateway);
         callback(resp);
         return;
     }

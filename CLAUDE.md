@@ -31,6 +31,9 @@ complementary layers offline (no running service needed):
 | `tests/capture-baseline.sh` | *Did anything change?* SHA-256 per (waveform, mode) |
 | `tests/python/` | *Is the output still valid?* Property tests |
 
+`run-all.sh` also runs `s3_live_test`, which talks to a real S3 server only when the `XKLWS_S3_*` variables are exported
+(CI does; otherwise it prints SKIP). Unset them for a purely offline run.
+
 A behaviour-preserving change must keep **both** green. A *deliberate* numeric
 change fails the baseline while the properties stay green — review the new
 numbers, then re-record:
@@ -51,7 +54,7 @@ Run the service and its dependencies:
 
 ```sh
 ./scripts/start-xkl-ws.sh        # builds first unless SKIP_BUILD=1; listens :3000
-./smoketest/run.sh               # HTTP smoke test (needs the service above, and an S3 server configured in `config/config.yaml` for its state steps)
+./smoketest/run.sh               # HTTP smoke test (needs the service above, and `XKLWS_S3_*` exported for its state steps, which SKIP otherwise)
 ```
 
 `smoketest/requests.http` is the same sequence for interactive use via the VS

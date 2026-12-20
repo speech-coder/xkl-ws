@@ -24,6 +24,7 @@ public:
         std::string body;
         std::string contentType;
         std::string error;       // set if the request itself failed (network, non-2xx/404)
+        bool timedOut = false;   // the request hit its deadline
     };
 
     struct PutResult
@@ -33,10 +34,29 @@ public:
         std::string error;
     };
 
+    struct DeleteResult
+    {
+        bool ok = false;         // 2xx; S3 answers 204 whether or not the object existed
+        long httpStatus = 0;
+        std::string error;
+    };
+
+    // The HTTP status xkl-ws answers with for a GET of an object: 200 found,
+    // 404 only when S3 itself said 404, 504 for a timeout, 502 for anything
+    // else that went wrong (so "S3 is slow or down" is never reported as
+    // "no such state").
+    static int clientStatusForGet(const GetResult &r)
+    {
+        if (r.found) return 200;
+        if (r.timedOut) return 504;
+        return r.httpStatus == 404 ? 404 : 502;
+    }
+
     explicit S3Client(Config config);
 
     PutResult putObject(const std::string &key, const std::string &body, const std::string &contentType) const;
     GetResult getObject(const std::string &key) const;
+    DeleteResult deleteObject(const std::string &key) const;
 
 private:
     struct SignedHeaders

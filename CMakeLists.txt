@@ -100,6 +100,7 @@ add_executable(xkl-ws
     src/controllers/AnalyzeController.cpp
     src/controllers/WaveformStateController.cpp
     src/s3/S3Client.cpp
+    src/s3/S3Env.cpp
     src/docvalidate/DocCheck.cpp
 )
 
@@ -172,6 +173,15 @@ target_link_libraries(cli_test PRIVATE xkl-cli)
 
 add_executable(cache_test tests/cache-test.cpp)
 target_link_libraries(cache_test PRIVATE xkl-analysis Threads::Threads)
+
+add_executable(s3_env_test tests/s3-env-test.cpp src/s3/S3Env.cpp)
+
+add_executable(s3_client_test tests/s3-client-test.cpp src/s3/S3Client.cpp)
+target_link_libraries(s3_client_test PRIVATE CURL::libcurl OpenSSL::SSL OpenSSL::Crypto)
+
+# Needs a server: SKIPs (and succeeds) unless the XKLWS_S3_* variables are set.
+add_executable(s3_live_test tests/s3-live-test.cpp src/s3/S3Env.cpp src/s3/S3Client.cpp)
+target_link_libraries(s3_live_test PRIVATE CURL::libcurl OpenSSL::SSL OpenSSL::Crypto)
 
 add_executable(log_policy_test tests/log-policy-test.cpp)
 target_link_libraries(log_policy_test PRIVATE xkl-service)

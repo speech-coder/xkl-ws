@@ -169,6 +169,18 @@ S3Client::SignedHeaders S3Client::sign(const std::string &method,
 
 namespace
 {
+// Options every request shares. The path is sent exactly as it was signed
+// (keys may contain "./" or "../" segments that libcurl would otherwise
+// resolve), and the deadlines are finite, with no signals, because several
+// Drogon event loops use this client at once.
+void setCommonOptions(CURL *curl)
+{
+    curl_easy_setopt(curl, CURLOPT_PATH_AS_IS, 1L);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
+}
+
 // Extracts "host[:port]" from an "http(s)://host[:port]" endpoint string.
 std::string hostFromEndpoint(const std::string &endpoint)
 {
@@ -183,6 +195,11 @@ S3Client::PutResult S3Client::putObject(const std::string &key, const std::strin
                                          const std::string &contentType) const
 {
     PutResult result;
+    if (key.empty())
+    {
+        result.error = "empty key";
+        return result;
+    }
 
     const std::string host = hostFromEndpoint(config_.endpoint);
     const std::string canonicalUri = uriEncode("/" + config_.bucket + "/" + key, false);
@@ -205,6 +222,7 @@ S3Client::PutResult S3Client::putObject(const std::string &key, const std::strin
 
     std::string responseBody;
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    setCommonOptions(curl);
     curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "PUT");
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
     curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.data());
@@ -236,6 +254,11 @@ S3Client::PutResult S3Client::putObject(const std::string &key, const std::strin
 S3Client::GetResult S3Client::getObject(const std::string &key) const
 {
     GetResult result;
+    if (key.empty())
+    {
+        result.error = "empty key";
+        return result;
+    }
 
     const std::string host = hostFromEndpoint(config_.endpoint);
     const std::string canonicalUri = uriEncode("/" + config_.bucket + "/" + key, false);
@@ -256,6 +279,7 @@ S3Client::GetResult S3Client::getObject(const std::string &key) const
     headerList = curl_slist_append(headerList, ("Authorization: " + headers.authorization).c_str());
 
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    setCommonOptions(curl);
     curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWriteToString);
@@ -267,6 +291,7 @@ S3Client::GetResult S3Client::getObject(const std::string &key) const
     if (res != CURLE_OK)
     {
         result.error = std::string("curl error: ") + curl_easy_strerror(res);
+        result.timedOut = (res == CURLE_OPERATION_TIMEDOUT);
         curl_slist_free_all(headerList);
         curl_easy_cleanup(curl);
         return result;
@@ -278,6 +303,61 @@ S3Client::GetResult S3Client::getObject(const std::string &key) const
     {
         result.error = "S3 GET failed with status " + std::to_string(result.httpStatus);
         result.body.clear();
+    }
+
+    curl_slist_free_all(headerList);
+    curl_easy_cleanup(curl);
+    return result;
+}
+
+S3Client::DeleteResult S3Client::deleteObject(const std::string &key) const
+{
+    DeleteResult result;
+    if (key.empty())
+    {
+        result.error = "empty key";
+        return result;
+    }
+
+    const std::string host = hostFromEndpoint(config_.endpoint);
+    const std::string canonicalUri = uriEncode("/" + config_.bucket + "/" + key, false);
+    const std::string url = config_.endpoint + canonicalUri;
+    const SignedHeaders headers = sign("DELETE", canonicalUri, "", host);
+
+    CURL *curl = curl_easy_init();
+    if (!curl)
+    {
+        result.error = "failed to init curl";
+        return result;
+    }
+
+    struct curl_slist *headerList = nullptr;
+    headerList = curl_slist_append(headerList, ("Host: " + host).c_str());
+    headerList = curl_slist_append(headerList, ("x-amz-date: " + headers.amzDate).c_str());
+    headerList = curl_slist_append(headerList, ("x-amz-content-sha256: " + headers.contentSha256).c_str());
+    headerList = curl_slist_append(headerList, ("Authorization: " + headers.authorization).c_str());
+
+    std::string responseBody;
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    setCommonOptions(curl);
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "DELETE");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWriteToString);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &responseBody);
+
+    CURLcode res = curl_easy_perform(curl);
+    if (res != CURLE_OK)
+    {
+        result.error = std::string("curl error: ") + curl_easy_strerror(res);
+    }
+    else
+    {
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &result.httpStatus);
+        result.ok = (result.httpStatus >= 200 && result.httpStatus < 300);
+        if (!result.ok)
+        {
+            result.error = "S3 DELETE failed with status " + std::to_string(result.httpStatus) + ": " + responseBody;
+        }
     }
 
     curl_slist_free_all(headerList);

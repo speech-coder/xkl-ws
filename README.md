@@ -58,9 +58,23 @@ what's needed) and you're working from a WSL Ubuntu shell.
 
 ### S3 storage
 
-The waveform-state endpoints (`/v1/waveforms/.../state`) read and write an S3-compatible server. Put its endpoint,
-bucket and keys in `custom_config.s3` of `config/config.yaml`; the values in the repository are placeholders. The
-analysis endpoints and `tests/run-all.sh` do not use S3, and `GET /health` answers without it.
+The waveform-state endpoints (`/v1/waveforms/.../state`) read and write an S3-compatible server, with path-style
+requests (`<endpoint>/<bucket>/<key>`) signed with SigV4. The values in `custom_config.s3` of `config/config.yaml`
+are placeholders. Set the real ones in the environment, so that keys never sit in a file:
+
+| Variable | Replaces |
+|---|---|
+| `XKLWS_S3_ENDPOINT` | `endpoint`, e.g. `https://garage.example.org` (no bucket in it) |
+| `XKLWS_S3_REGION` | `region`, the server's region name (Garage's default is `garage`) |
+| `XKLWS_S3_BUCKET` | `bucket` |
+| `XKLWS_S3_ACCESS_KEY` | `access_key` |
+| `XKLWS_S3_SECRET_KEY` | `secret_key` |
+
+A variable that is set and not empty wins over the file; an empty one is ignored (a CI secret that is not available
+to pull requests from forks arrives empty). Export them in the shell that starts `xkl-ws`, and in the one that runs
+`smoketest/run.sh`, whose state steps (2, 3 and 5) print SKIP without them. `tests/run-all.sh` runs `s3_live_test`,
+a PUT/GET/404/DELETE round trip with a unique key that it removes afterwards; it too prints SKIP without the
+variables. The analysis endpoints do not use S3, and `GET /health` answers without it.
 
 ### Build and run xkl-ws
 

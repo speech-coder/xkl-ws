@@ -1,6 +1,6 @@
 ### xkl-ws MVP smoke test
 ### Compatible with VS Code's "REST Client" extension and JetBrains' HTTP Client.
-### Prerequisites: an S3 server configured in config/config.yaml (for the state requests), xkl-ws running on :3000 (see README.md).
+### Prerequisites: XKLWS_S3_* set when xkl-ws was started (for the state requests; see README.md), xkl-ws running on :3000 (see README.md).
 
 @baseUrl = http://localhost:3000
 # The waveforms are in a checkout of https://github.com/lucadn/xkl at ~/xkl. If your editor does not see $HOME (for

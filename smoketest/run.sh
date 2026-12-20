@@ -1,8 +1,20 @@
 #!/usr/bin/env bash
-# Headless end-to-end smoke test for xkl-ws. Assumes xkl-ws
-# are already running (see README.md in this directory for how to start
-# them). Exits 0 if all checks pass, 1 otherwise.
+# Headless end-to-end smoke test for xkl-ws. Assumes xkl-ws is already running
+# (see README.md in this directory for how to start it). Exits 0 if all checks
+# pass, 1 otherwise.
+#
+# Steps 2, 3 and 5 store and read waveform state in S3. They run only when the
+# XKLWS_S3_* variables (ENDPOINT, BUCKET, ACCESS_KEY, SECRET_KEY; see README.md)
+# are exported here, and they must be the same ones xkl-ws was started with.
+# Otherwise they print SKIP. The state of "smoketest-1" is overwritten on each
+# run, so the bucket does not accumulate objects.
 set -u
+
+s3_configured=0
+if [ -n "${XKLWS_S3_ENDPOINT:-}" ] && [ -n "${XKLWS_S3_BUCKET:-}" ] \
+    && [ -n "${XKLWS_S3_ACCESS_KEY:-}" ] && [ -n "${XKLWS_S3_SECRET_KEY:-}" ]; then
+    s3_configured=1
+fi
 
 BASE_URL="${BASE_URL:-http://localhost:3000}"
 failures=0
@@ -35,22 +47,26 @@ body="${resp%$'\n'*}"
 check_status "GET /health" "200" "$status"
 check_contains "GET /health body" '"status":"ok"' "$body"
 
-echo "=== 2. PUT valid waveform state ==="
-resp=$(curl -s -w '\n%{http_code}' -X PUT "$BASE_URL/v1/waveforms/smoketest-1/state" \
-    -H 'Content-Type: application/yaml' \
-    --data-binary $'schema:\n  name: xyz\n  version: 1\nlabels:\n  - {time_ms: 120.5, text: b1}\n')
-status="${resp##*$'\n'}"
-body="${resp%$'\n'*}"
-check_status "PUT valid state" "201" "$status"
-check_contains "PUT valid state body" '"key":"waveforms/smoketest-1/state.yaml"' "$body"
+if [ "$s3_configured" = 1 ]; then
+    echo "=== 2. PUT valid waveform state ==="
+    resp=$(curl -s -w '\n%{http_code}' -X PUT "$BASE_URL/v1/waveforms/smoketest-1/state" \
+        -H 'Content-Type: application/yaml' \
+        --data-binary $'schema:\n  name: xyz\n  version: 1\nlabels:\n  - {time_ms: 120.5, text: b1}\n')
+    status="${resp##*$'\n'}"
+    body="${resp%$'\n'*}"
+    check_status "PUT valid state" "201" "$status"
+    check_contains "PUT valid state body" '"key":"waveforms/smoketest-1/state.yaml"' "$body"
 
-echo "=== 3. GET the state back ==="
-resp=$(curl -s -w '\n%{http_code}' "$BASE_URL/v1/waveforms/smoketest-1/state")
-status="${resp##*$'\n'}"
-body="${resp%$'\n'*}"
-check_status "GET stored state" "200" "$status"
-check_contains "GET stored state body" 'name: xyz' "$body"
-check_contains "GET stored state body" 'time_ms: 120.5' "$body"
+    echo "=== 3. GET the state back ==="
+    resp=$(curl -s -w '\n%{http_code}' "$BASE_URL/v1/waveforms/smoketest-1/state")
+    status="${resp##*$'\n'}"
+    body="${resp%$'\n'*}"
+    check_status "GET stored state" "200" "$status"
+    check_contains "GET stored state body" 'name: xyz' "$body"
+    check_contains "GET stored state body" 'time_ms: 120.5' "$body"
+else
+    echo "SKIP 2-3. PUT/GET waveform state - XKLWS_S3_* not set"
+fi
 
 echo "=== 4. PUT invalid doc (missing schema) ==="
 resp=$(curl -s -w '\n%{http_code}' -X PUT "$BASE_URL/v1/waveforms/smoketest-2/state" \
@@ -61,12 +77,16 @@ body="${resp%$'\n'*}"
 check_status "PUT invalid state" "400" "$status"
 check_contains "PUT invalid state error message" "missing required top-level 'schema' field" "$body"
 
-echo "=== 5. GET a nonexistent waveform state ==="
-resp=$(curl -s -w '\n%{http_code}' "$BASE_URL/v1/waveforms/does-not-exist/state")
-status="${resp##*$'\n'}"
-body="${resp%$'\n'*}"
-check_status "GET missing state" "404" "$status"
-check_contains "GET missing state error message" "waveform state not found" "$body"
+if [ "$s3_configured" = 1 ]; then
+    echo "=== 5. GET a nonexistent waveform state ==="
+    resp=$(curl -s -w '\n%{http_code}' "$BASE_URL/v1/waveforms/does-not-exist/state")
+    status="${resp##*$'\n'}"
+    body="${resp%$'\n'*}"
+    check_status "GET missing state" "404" "$status"
+    check_contains "GET missing state error message" "waveform state not found" "$body"
+else
+    echo "SKIP 5. GET missing waveform state - XKLWS_S3_* not set"
+fi
 
 echo
 
