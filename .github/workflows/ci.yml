@@ -1,0 +1,76 @@
+# Build and run tests/run-all.sh on every push to main and every pull request.
+#
+# The job runs in an ubuntu:26.04 container, the release the service is developed on: its own
+# archive has libdrogon-dev and libarrow-dev, so every dependency is an apt package.
+#
+# The S3 round trip uses a limited test bucket on Garage (tiny-proxy-ws, docs/garage-ci-bucket.md):
+# two repository secrets (the keys) and three repository variables (endpoint, region, bucket).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 30
+    steps:
+      # libdrogon-dev links its database and compression clients into libdrogon.so, so their
+      # -dev packages are needed to link even though xkl-ws uses none of them (CMakeLists.txt).
+      # python3-pyarrow and python3-numpy let the Arrow and numpy property tests run instead of skip.
+      - name: Packages
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            build-essential cmake git ca-certificates python3 python3-pyarrow python3-numpy \
+            libdrogon-dev uuid-dev zlib1g-dev libbrotli-dev libpq-dev libsqlite3-dev libhiredis-dev libmysqlclient-dev \
+            libarrow-dev libyaml-cpp-dev libcurl4-openssl-dev libssl-dev libjsoncpp-dev libsoxr-dev
+
+      - uses: actions/checkout@v4
+
+      # Debug with the Arrow examples, as the development build is configured: the numeric
+      # baseline was captured from it, and run-all.sh builds the Arrow targets only when ON.
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DXKL_WS_BUILD_ARROW_EXAMPLE=ON
+
+      # s3_live_test prints SKIP and succeeds when a setting is empty, so a misnamed or misplaced
+      # secret or variable would make every run green without testing S3. Fail instead, except on a
+      # pull request from a fork, which GitHub gives no secrets.
+      - name: S3 settings are there
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          XKLWS_S3_ENDPOINT: ${{ vars.XKLWS_S3_ENDPOINT }}
+          XKLWS_S3_REGION: ${{ vars.XKLWS_S3_REGION }}
+          XKLWS_S3_BUCKET: ${{ vars.XKLWS_S3_BUCKET }}
+          XKLWS_S3_ACCESS_KEY: ${{ secrets.XKLWS_S3_ACCESS_KEY }}
+          XKLWS_S3_SECRET_KEY: ${{ secrets.XKLWS_S3_SECRET_KEY }}
+        run: |
+          for v in XKLWS_S3_ENDPOINT XKLWS_S3_REGION XKLWS_S3_BUCKET XKLWS_S3_ACCESS_KEY XKLWS_S3_SECRET_KEY; do
+            [ -n "${!v}" ] || { echo "::error::$v is empty: check its name and whether it is a secret or a variable"; exit 1; }
+          done
+
+      - name: Tests
+        env:
+          XKLWS_S3_ENDPOINT: ${{ vars.XKLWS_S3_ENDPOINT }}
+          XKLWS_S3_REGION: ${{ vars.XKLWS_S3_REGION }}
+          XKLWS_S3_BUCKET: ${{ vars.XKLWS_S3_BUCKET }}
+          XKLWS_S3_ACCESS_KEY: ${{ secrets.XKLWS_S3_ACCESS_KEY }}
+          XKLWS_S3_SECRET_KEY: ${{ secrets.XKLWS_S3_SECRET_KEY }}
+        run: ./tests/run-all.sh

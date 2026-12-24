@@ -24,11 +24,11 @@ import unittest
 import urllib.error
 import urllib.request
 
-from xklws_test_support import WAVE_DIR
+from xklws_test_support import WAVE_DIR, WAVE_RIFF
 
 BASE = "http://localhost:3000"
 NATIVE = WAVE_DIR / "heavens.wav"
-RIFF = WAVE_DIR / "heavens_standard.wav"
+RIFF = WAVE_RIFF
 
 EXPECTED_RATE = 10_000
 EXPECTED_SAMPLES = 22_500   # 2.25 s, the Motif title bar's "Total Dur: 2.2 s"

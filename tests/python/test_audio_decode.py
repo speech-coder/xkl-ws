@@ -12,7 +12,7 @@ reachable but untested. Recorded rather than silently skipped.
 import subprocess
 import unittest
 
-from xklws_test_support import REPO, WAVE_DIR
+from xklws_test_support import REPO, WAVE_DIR, WAVE_RIFF
 
 PROBE = REPO / "build" / "decode_probe"
 KLATT_DIR = REPO / "tests" / "fixtures" / "klatt"   # a native-format .wav from xkl (see legacy/xkl/PROVENANCE.md)
@@ -20,7 +20,7 @@ KLATT_DIR = REPO / "tests" / "fixtures" / "klatt"   # a native-format .wav from 
 # path -> (container, rate_hz, frames)
 EXPECTED = {
     WAVE_DIR / "xkl-caldo-ghiaccio.wav": ("riff", 16000, 91000),
-    WAVE_DIR / "heavens_standard.wav": ("riff", 10000, 22500),
+    WAVE_RIFF: ("riff", 10000, 22500),
     WAVE_DIR / "heavens.wav": ("klatt-native", 10000, 22500),
     KLATT_DIR / "prosyn.wav": ("klatt-native", 10000, 5000),
 }

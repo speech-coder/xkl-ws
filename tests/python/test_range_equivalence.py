@@ -29,12 +29,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from xklws_test_support import REPO, WAVE_DIR
+from xklws_test_support import REPO, WAVE_DIR, WAVE_RIFF
 
 PROBE = REPO / "build" / "analyze_probe"
 KLATT_DIR = REPO / "tests" / "fixtures" / "klatt"   # a native-format .wav from xkl (see legacy/xkl/PROVENANCE.md)
 
 CASES = [
+    (WAVE_RIFF, 10000),                      # in the repository, so CI runs this test too
     (WAVE_DIR / "heavens.wav", 10000),
     (WAVE_DIR / "xkl-caldo-ghiaccio.wav", 16000),
 ]
@@ -70,9 +71,10 @@ def run(wav, outdir, window_ms, hop_ms, t0_ms=None, t1_ms=None):
 @unittest.skipUnless(PROBE.exists(), "analyze_probe not built")
 class TestRangeEquivalence(unittest.TestCase):
     def test_range_equals_slice_of_whole(self):
-        for wav, rate in CASES:
-            if not wav.exists():
-                continue
+        present = [(wav, rate) for wav, rate in CASES if wav.exists()]
+        if not present:
+            self.skipTest("no reference waveform")
+        for wav, rate in present:
             for window_ms, hop_ms in ((25.0, 10.0), (40.0, 5.0)):
                 with tempfile.TemporaryDirectory() as tmp:
                     whole, _ = run(wav, tmp, window_ms, hop_ms)

@@ -35,12 +35,17 @@ tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
 : > "$tmp"
 fail=0
 
+found=()
 for w in "${WAVES[@]}"; do
-    src="$WAVEDIR/$w"
+    # heavens_standard.wav is kept in the repository (tests/fixtures/waves), so CI
+    # verifies it without the xkl corpus; the others come from $WAVEDIR.
+    src="$FIXTURES/waves/$w"
+    [ -f "$src" ] || src="$WAVEDIR/$w"
     if [ ! -f "$src" ]; then
-        echo "SKIP  $w (not found in $WAVEDIR)" >&2
+        echo "SKIP  $w (not in $FIXTURES/waves or $WAVEDIR)" >&2
         continue
     fi
+    found+=("$w")
     for m in "${MODES[@]}"; do
         h=$("$BIN" "$src" "$m" 2>/dev/null | sha256sum | cut -d' ' -f1)
         printf '%s  %s %s\n' "$h" "$w" "$m" >> "$tmp"
@@ -50,6 +55,11 @@ for w in "${WAVES[@]}"; do
 done
 
 if [ "$action" = "capture" ]; then
+    # A capture without every waveform would drop its lines from the baseline.
+    if [ "${#found[@]}" -ne "${#WAVES[@]}" ]; then
+        echo "capture needs every waveform: found ${#found[@]} of ${#WAVES[@]}" >&2
+        exit 1
+    fi
     mv "$tmp" "$sums"; trap - EXIT
     for f in "$FIXTURES"/*.formants.csv.new; do
         [ -e "$f" ] && mv "$f" "${f%.new}"
@@ -64,11 +74,21 @@ if [ ! -f "$sums" ]; then
     echo "no baseline at $sums - run: $0 capture" >&2
     exit 1
 fi
-if diff -u "$sums" "$tmp" > /dev/null; then
-    echo "OK   spectral output unchanged ($(wc -l < "$sums") checks)"
+# Compare only the lines of the waveforms that were found; the missing ones were
+# reported as SKIP above. Nothing found at all is a failure, not a pass.
+if [ "${#found[@]}" -eq 0 ]; then
+    echo "FAIL no waveform found: nothing was verified" >&2
+    exit 1
+fi
+expected=$(mktemp); trap 'rm -f "$tmp" "$expected"' EXIT
+for w in "${found[@]}"; do
+    grep -F "  $w " "$sums" >> "$expected"
+done
+if diff -u "$expected" "$tmp" > /dev/null; then
+    echo "OK   spectral output unchanged ($(wc -l < "$expected") of $(wc -l < "$sums") checks)"
 else
     echo "FAIL spectral output changed:"
-    diff -u "$sums" "$tmp" | sed 's/^/  /'
+    diff -u "$expected" "$tmp" | sed 's/^/  /'
     fail=1
 fi
 for f in "$FIXTURES"/*.formants.csv.new; do

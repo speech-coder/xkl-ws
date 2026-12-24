@@ -42,6 +42,12 @@ numbers, then re-record:
 ./tests/capture-baseline.sh capture
 ```
 
+CI is `.github/workflows/ci.yml`: `run-all.sh` in an `ubuntu:26.04` container (every dependency an apt package),
+Debug with the Arrow examples like the development build, against the Garage test bucket set up in
+`tiny-proxy-ws/docs/garage-ci-bucket.md`. It has no xkl corpus: `heavens_standard.wav` is kept in
+`tests/fixtures/waves/` so the baseline verifies it there, and the baseline and the Python tests SKIP the
+waveforms that live only in `~/xkl/src/xkl_linux/WAVEFORMS`. A capture still needs them all.
+
 Python tests are stdlib `unittest`, so they need no install. Run one file, or
 one test:
 
@@ -248,6 +254,7 @@ built, not the stale `legacy/*/*.o` from an older Makefile build.
 - **Run git from Windows PowerShell, not WSL** — mixing them caused problems.
   Build and run commands go through `wsl -d Ubuntu`.
 - **Editing a shell script through the Windows path clears its executable bit.**
-  `chmod +x` afterwards.
+  `chmod +x` afterwards. `core.fileMode` is false here, so git does not see the bit either: a new
+  script needs `git update-index --chmod=+x <file>`, or CI gets "Permission denied".
 - The repo is `speech-coder/xkl-ws`. `speech-coder/xkl` (upstream `lucadn/xkl`) is the
   read-only legacy original.

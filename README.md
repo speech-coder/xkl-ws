@@ -26,6 +26,7 @@ from:
 
 Licensed MIT (see `LICENSE`), same as the original xkl repository, which
 relicensed from GPLv2 to MIT upstream (https://github.com/lucadn/xkl).
+The libraries used, and their licences, are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ### Two analysis implementations, and why
 
