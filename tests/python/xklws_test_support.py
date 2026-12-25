@@ -22,11 +22,11 @@ SCREENSHOTS = Path.home() / "xkl" / "src" / "xkl_linux" / "screenshots"
 # One file per container format - RIFF and the native Klatt-lineage header.
 # See docs/xkl-ws-implementation.md §9.2.
 WAVE_DIR = Path.home() / "xkl" / "src" / "xkl_linux" / "WAVEFORMS"
-# The RIFF reference lives in this repository (tests/fixtures/waves), so CI has one
-# real recording without the xkl corpus; the other waveforms come from WAVE_DIR and
-# their tests skip where it is absent.
+# heavens.wav (native) and heavens_standard.wav (RIFF) are one recording and live in this
+# repository (tests/fixtures/waves), so CI has both containers without the xkl corpus;
+# the other waveforms come from WAVE_DIR and their tests skip where it is absent.
 WAVE_RIFF = FIXTURES / "waves" / "heavens_standard.wav"
-WAVE_NATIVE = WAVE_DIR / "heavens.wav"
+WAVE_NATIVE = FIXTURES / "waves" / "heavens.wav"
 WAVE_CALDO = WAVE_DIR / "xkl-caldo-ghiaccio.wav"
 
 # Sample rates are per-file, not global: the corpus spans 10, 16 and 44.1 kHz

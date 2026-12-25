@@ -44,8 +44,8 @@ numbers, then re-record:
 
 CI is `.github/workflows/ci.yml`: `run-all.sh` in an `ubuntu:26.04` container (every dependency an apt package),
 Debug with the Arrow examples like the development build, against the Garage test bucket set up in
-`tiny-proxy-ws/docs/garage-ci-bucket.md`. It has no xkl corpus: `heavens_standard.wav` is kept in
-`tests/fixtures/waves/` so the baseline verifies it there, and the baseline and the Python tests SKIP the
+`tiny-proxy-ws/docs/garage-ci-bucket.md`. It has no xkl corpus: `heavens.wav` and `heavens_standard.wav` are kept in
+`tests/fixtures/waves/` so the baseline verifies both there, and the baseline and the Python tests SKIP the
 waveforms that live only in `~/xkl/src/xkl_linux/WAVEFORMS`. A capture still needs them all.
 
 Python tests are stdlib `unittest`, so they need no install. Run one file, or

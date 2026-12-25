@@ -29,14 +29,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from xklws_test_support import REPO, WAVE_DIR, WAVE_RIFF
+from xklws_test_support import REPO, WAVE_DIR, WAVE_NATIVE, WAVE_RIFF
 
 PROBE = REPO / "build" / "analyze_probe"
 KLATT_DIR = REPO / "tests" / "fixtures" / "klatt"   # a native-format .wav from xkl (see legacy/xkl/PROVENANCE.md)
 
 CASES = [
     (WAVE_RIFF, 10000),                      # in the repository, so CI runs this test too
-    (WAVE_DIR / "heavens.wav", 10000),
+    (WAVE_NATIVE, 10000),
     (WAVE_DIR / "xkl-caldo-ghiaccio.wav", 16000),
 ]
 

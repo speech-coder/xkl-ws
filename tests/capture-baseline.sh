@@ -37,8 +37,8 @@ fail=0
 
 found=()
 for w in "${WAVES[@]}"; do
-    # heavens_standard.wav is kept in the repository (tests/fixtures/waves), so CI
-    # verifies it without the xkl corpus; the others come from $WAVEDIR.
+    # Both heavens recordings are kept in the repository (tests/fixtures/waves), so CI
+    # verifies them without the xkl corpus; anything else comes from $WAVEDIR.
     src="$FIXTURES/waves/$w"
     [ -f "$src" ] || src="$WAVEDIR/$w"
     if [ ! -f "$src" ]; then

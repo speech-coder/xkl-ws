@@ -14,7 +14,7 @@ import struct
 import unittest
 from pathlib import Path
 
-from xklws_test_support import WAVE_DIR
+from xklws_test_support import WAVE_DIR, WAVE_NATIVE
 
 # Section 2: header sizes by version.
 HEADER_V0 = 3 * 4 + 242 * 2   # 496
@@ -40,7 +40,8 @@ def read_header(path: Path):
 
 
 def native_files():
-    for p in sorted(WAVE_DIR.glob("*.wav")):
+    corpus = [p for p in sorted(WAVE_DIR.glob("*.wav")) if p.name != WAVE_NATIVE.name]
+    for p in [WAVE_NATIVE, *corpus]:
         head = p.read_bytes()[:4]
         if head not in (b"RIFF", b"FORM"):
             yield p
@@ -87,7 +88,7 @@ class TestSection3Fields(unittest.TestCase):
     def test_unknown_version_reads_as_version_zero(self):
         # 3.2. heavens.wav's version field is 65536. A reader accepting only
         # the documented 0, 1 and 2 would reject a file that parses perfectly.
-        path = WAVE_DIR / "heavens.wav"
+        path = WAVE_NATIVE
         if not path.exists():
             self.skipTest("heavens.wav not available")
         h = read_header(path)
@@ -101,7 +102,7 @@ class TestSection3Fields(unittest.TestCase):
         # 3.3. heavens.wav carries four samples past its declared count. The
         # naive "strip the header, keep the rest" yields a signal the format
         # does not describe and the analysis has never seen.
-        path = WAVE_DIR / "heavens.wav"
+        path = WAVE_NATIVE
         if not path.exists():
             self.skipTest("heavens.wav not available")
         h = read_header(path)
@@ -134,7 +135,7 @@ class TestSection7Evidence(unittest.TestCase):
     def test_the_survey_still_describes_the_corpus(self):
         seen = 0
         for name, (version, usec, rate, declared, excess) in self.EXPECTED.items():
-            path = WAVE_DIR / name
+            path = WAVE_NATIVE if name == WAVE_NATIVE.name else WAVE_DIR / name
             if not path.exists():
                 continue
             seen += 1
