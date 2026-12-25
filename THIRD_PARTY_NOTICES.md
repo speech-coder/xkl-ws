@@ -7,7 +7,7 @@ xkl-ws is under the MIT License (see `LICENSE`). It contains or uses the work be
 | What | Licence and copyright |
 |---|---|
 | `legacy/`: the analysis code of [xkl](https://github.com/lucadn/xkl) | MIT, Copyright (c) 2026 lucadn. Who wrote which part is set out in [`legacy/xkl/PROVENANCE.md`](legacy/xkl/PROVENANCE.md). |
-| `tests/fixtures/waves/heavens_standard.wav`, `tests/fixtures/klatt/prosyn.wav` | Test waveforms from the xkl project. `prosyn.wav` is a copy of `src/xkl_linux/syn/prosyn.wav`; `heavens_standard.wav` holds the samples of `src/xkl_linux/WAVEFORMS/heavens.wav` in a standard WAV file. |
+| `tests/fixtures/waves/heavens.wav`, `tests/fixtures/waves/heavens_standard.wav`, `tests/fixtures/klatt/prosyn.wav` | Test waveforms from the xkl project. `prosyn.wav` is a copy of `src/xkl_linux/syn/prosyn.wav`; `heavens.wav` is a copy of `src/xkl_linux/WAVEFORMS/heavens.wav`, and `heavens_standard.wav` holds its samples in a standard WAV file. |
 
 ## Libraries the program is linked against
 

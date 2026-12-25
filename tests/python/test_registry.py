@@ -15,10 +15,10 @@ import json
 import subprocess
 import unittest
 
-from xklws_test_support import REPO, WAVE_DIR
+from xklws_test_support import REPO, WAVE_NATIVE
 
 PROBE = REPO / "build" / "analyze_probe"
-WAVEFORM = WAVE_DIR / "heavens.wav"      # 10 kHz, klatt-native
+WAVEFORM = WAVE_NATIVE                   # 10 kHz, klatt-native
 
 
 def capabilities():

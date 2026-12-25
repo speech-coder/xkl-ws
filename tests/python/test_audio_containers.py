@@ -24,10 +24,10 @@ import unittest
 import urllib.error
 import urllib.request
 
-from xklws_test_support import WAVE_DIR, WAVE_RIFF
+from xklws_test_support import WAVE_NATIVE, WAVE_RIFF
 
 BASE = "http://localhost:3000"
-NATIVE = WAVE_DIR / "heavens.wav"
+NATIVE = WAVE_NATIVE
 RIFF = WAVE_RIFF
 
 EXPECTED_RATE = 10_000
