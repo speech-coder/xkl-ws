@@ -13,6 +13,9 @@ This is a standalone service, developed separately from the original
 is decided, what is open, and the facts that were expensive to establish. Read
 it first when picking the work up.
 
+To work on a feature in private before proposing it, see
+[docs/incubating-features.md](docs/incubating-features.md).
+
 ## `legacy/`
 
 Working DSP source copied from `speech-coder/xkl` (`src/xkl_linux/`), kept

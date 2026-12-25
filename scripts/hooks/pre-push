@@ -1,0 +1,21 @@
+#!/bin/sh
+# Lets only commits of the public history reach the public repository.
+# Git gives the remote's URL as $2, so this also covers a push straight to a URL.
+url=$(printf '%s' "$2" | tr 'A-Z' 'a-z')
+url=${url%/}
+url=${url%.git}
+case $url in
+  *[:/]speech-coder/xkl-ws) ;;
+  *) exit 0 ;;
+esac
+public_root=6ed105ddb10090eeca22abcac4c0c092ea290a56
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case $local_sha in *[!0]*) ;; *) continue ;; esac   # deleting a branch
+  roots=$(git rev-list --max-parents=0 "$local_sha") || exit 1
+  if [ "$roots" != "$public_root" ]; then
+    echo "pre-push: refused. $local_ref does not come from the public history." >&2
+    echo "pre-push: start the branch from public/main (docs/incubating-features.md)." >&2
+    exit 1
+  fi
+done
+exit 0
