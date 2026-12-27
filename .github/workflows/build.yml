@@ -4,7 +4,11 @@
 # libraries from Homebrew; Intel, which Homebrew no longer builds packages for, from vcpkg.json.
 name: Build
 
+# Runs on main too: the libraries a run on main saves are the ones every pull request and tag can
+# use, while those a pull request saves are its own.
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -13,10 +17,12 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   macos:
+    # Not on a push in a private copy of this repository, where the minutes are paid for.
+    if: github.event_name != 'push' || github.repository == 'speech-coder/xkl-ws'
     strategy:
       fail-fast: false
       matrix:
@@ -57,11 +63,16 @@ jobs:
           "$XKL_VCPKG_ROOT/vcpkg" install --triplet x64-osx-release --host-triplet x64-osx-release \
             --x-install-root=build-macos/vcpkg_installed
 
+      - name: Count the built libraries
+        if: always() && matrix.deps == 'vcpkg'
+        shell: bash
+        run: echo "VCPKG_CACHE_COUNT=$(find "$RUNNER_TEMP/vcpkg-cache" -name '*.zip' | wc -l | tr -d ' ')" >> "$GITHUB_ENV"
+
       - uses: actions/cache/save@v4
         if: always() && matrix.deps == 'vcpkg'
         with:
           path: ${{ runner.temp }}/vcpkg-cache
-          key: vcpkg-${{ matrix.name }}-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}
+          key: vcpkg-${{ matrix.name }}-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_CACHE_COUNT }}
 
       # The script ends well whatever happens, so that a person gets the whole log: here a step
       # it marks as not done fails the job.
@@ -82,6 +93,7 @@ jobs:
           retention-days: 14
 
   windows:
+    if: github.event_name != 'push' || github.repository == 'speech-coder/xkl-ws'
     name: windows-x64
     runs-on: windows-2025
     timeout-minutes: 240
@@ -114,11 +126,16 @@ jobs:
           & "$env:XKL_VCPKG_ROOT\vcpkg.exe" install --triplet x64-windows-static-release
           --host-triplet x64-windows-static-release --x-install-root=build-windows/vcpkg_installed
 
+      - name: Count the built libraries
+        if: always()
+        shell: bash
+        run: echo "VCPKG_CACHE_COUNT=$(find "$RUNNER_TEMP/vcpkg-cache" -name '*.zip' | wc -l | tr -d ' ')" >> "$GITHUB_ENV"
+
       - uses: actions/cache/save@v4
         if: always()
         with:
           path: ${{ runner.temp }}/vcpkg-cache
-          key: vcpkg-windows-x64-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}
+          key: vcpkg-windows-x64-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_CACHE_COUNT }}
 
       - name: Build and check
         shell: pwsh
