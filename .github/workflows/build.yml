@@ -65,7 +65,9 @@ jobs:
         run: |
           ./scripts/build-macos.sh
           sed -n '/=========== summary/,$p' build-macos.log
-          ! sed -n '/=========== summary/,$p' build-macos.log | grep -qE '^(FAILED|skipped)'
+          if sed -n '/=========== summary/,$p' build-macos.log | grep -qE '^(FAILED|skipped)'; then
+            exit 1
+          fi
           grep -q '^=========== summary' build-macos.log
 
       - if: always()
