@@ -37,6 +37,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/vcpkg-cache"
           echo "XKL_VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
           echo "VCPKG_DEFAULT_BINARY_CACHE=$RUNNER_TEMP/vcpkg-cache" >> "$GITHUB_ENV"
+          # thrift, which Arrow needs, does not build with the bison 2.3 that Apple ships.
+          brew install bison
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
 
       # Built libraries are kept from run to run, also from one that failed: the first build is long.
       - uses: actions/cache/restore@v4
