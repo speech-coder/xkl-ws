@@ -1,0 +1,12 @@
+{
+  "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
+  "dependencies": [
+    "curl",
+    "drogon",
+    { "name": "arrow", "default-features": false },
+    "jsoncpp",
+    "openssl",
+    "soxr",
+    "yaml-cpp"
+  ]
+}

@@ -112,7 +112,18 @@ fi
 SUMMARY+=("ok       the machine")
 
 # 2 -----------------------------------------------------------------------------------------------
-if step "dependencies (brew install)" brew install cmake drogon yaml-cpp curl openssl@3 jsoncpp libsoxr apache-arrow; then
+# With XKL_VCPKG_ROOT set (a vcpkg checkout), the libraries come from vcpkg.json instead of Homebrew,
+# which no longer ships ready-made packages for Intel Macs. They are linked into xkl-ws itself.
+TRIPLET="${XKL_VCPKG_TRIPLET:-x64-osx-release}"
+if [ -n "${XKL_VCPKG_ROOT:-}" ]; then
+    CMAKE_DEPS=(-DCMAKE_TOOLCHAIN_FILE="$XKL_VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+        -DVCPKG_TARGET_TRIPLET="$TRIPLET" -DVCPKG_HOST_TRIPLET="$TRIPLET"
+        -DVCPKG_INSTALLED_DIR="$BUILD/vcpkg_installed")
+    say ""
+    say "=== dependencies ==="
+    say "from vcpkg at $XKL_VCPKG_ROOT ($TRIPLET), installed while configuring"
+    SUMMARY+=("ok       dependencies (vcpkg)")
+elif step "dependencies (brew install)" brew install cmake drogon yaml-cpp curl openssl@3 jsoncpp libsoxr apache-arrow; then
     :
 else
     # Carry on to configure anyway: the log then shows everything that is wrong at once, with the
@@ -121,15 +132,18 @@ else
         if brew install "$f" >>"$LOG" 2>&1; then say "  $f: ok"; else say "  $f: FAILED"; fi
     done
 fi
-PREFIX="$(brew --prefix)"
-say "brew prefix: $PREFIX"
-say "versions: $(brew list --versions drogon yaml-cpp jsoncpp libsoxr apache-arrow openssl@3 2>&1 | tr '\n' ';')"
+if [ -z "${XKL_VCPKG_ROOT:-}" ]; then
+    PREFIX="$(brew --prefix)"
+    say "brew prefix: $PREFIX"
+    say "versions: $(brew list --versions drogon yaml-cpp jsoncpp libsoxr apache-arrow openssl@3 2>&1 | tr '\n' ';')"
+    CMAKE_DEPS=(-DCMAKE_PREFIX_PATH="$PREFIX;$(brew --prefix openssl@3)"
+        -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)")
+fi
 
 # 3 -----------------------------------------------------------------------------------------------
 if step "configure (cmake)" cmake -S . -B "$BUILD" \
         -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_PREFIX_PATH="$PREFIX;$(brew --prefix openssl@3)" \
-        -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"; then
+        "${CMAKE_DEPS[@]}"; then
     CONFIGURED=1
 else
     CONFIGURED=0
