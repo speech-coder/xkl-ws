@@ -1,0 +1,76 @@
+# Builds xkl-ws on macOS, Intel and Apple silicon, with scripts/build-macos.sh: it installs the
+# dependencies, builds, starts the service and asks it for one analysis. Apple silicon takes its
+# libraries from Homebrew; Intel, which Homebrew no longer builds packages for, from vcpkg.json.
+name: Build
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-arm64, os: macos-15, deps: brew }
+          - { name: macos-x64, os: macos-15-intel, deps: vcpkg }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: vcpkg
+        if: matrix.deps == 'vcpkg'
+        run: |
+          git clone -q https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg"
+          git -C "$RUNNER_TEMP/vcpkg" checkout -q "$(python3 -c 'import json; print(json.load(open("vcpkg.json"))["builtin-baseline"])')"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          mkdir -p "$RUNNER_TEMP/vcpkg-cache"
+          echo "XKL_VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+          echo "VCPKG_DEFAULT_BINARY_CACHE=$RUNNER_TEMP/vcpkg-cache" >> "$GITHUB_ENV"
+
+      # Built libraries are kept from run to run, also from one that failed: the first build is long.
+      - uses: actions/cache/restore@v4
+        if: matrix.deps == 'vcpkg'
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-${{ matrix.name }}-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}
+          restore-keys: vcpkg-${{ matrix.name }}-
+
+      - name: Libraries from vcpkg
+        if: matrix.deps == 'vcpkg'
+        timeout-minutes: 210
+        run: |
+          "$XKL_VCPKG_ROOT/vcpkg" install --triplet x64-osx-release --host-triplet x64-osx-release \
+            --x-install-root=build-macos/vcpkg_installed
+
+      - uses: actions/cache/save@v4
+        if: always() && matrix.deps == 'vcpkg'
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-${{ matrix.name }}-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}
+
+      # The script ends well whatever happens, so that a person gets the whole log: here a step
+      # it marks as not done fails the job.
+      - name: Build and check
+        run: |
+          ./scripts/build-macos.sh
+          sed -n '/=========== summary/,$p' build-macos.log
+          ! sed -n '/=========== summary/,$p' build-macos.log | grep -qE '^(FAILED|skipped)'
+          grep -q '^=========== summary' build-macos.log
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ matrix.name }}
+          path: build-macos*.log
+          retention-days: 14
