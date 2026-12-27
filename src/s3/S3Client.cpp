@@ -82,7 +82,11 @@ AmzDates nowAmzDates()
 {
     std::time_t t = std::time(nullptr);
     std::tm tmUtc{};
+#ifdef _WIN32
+    gmtime_s(&tmUtc, &t);
+#else
     gmtime_r(&t, &tmUtc);
+#endif
     char longBuf[32];
     char shortBuf[16];
     std::strftime(longBuf, sizeof(longBuf), "%Y%m%dT%H%M%SZ", &tmUtc);

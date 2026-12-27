@@ -13,6 +13,7 @@ __pycache__/
 *.pyc
 .venv/
 tests/fixtures/*.new
+build-windows/
 build-macos/
 build-macos.log
 build-macos-service.log
