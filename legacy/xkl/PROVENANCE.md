@@ -53,9 +53,10 @@ through the xkl project. In order:
 The KLSYN88/93 synthesiser (`syn/`: `synparwav.c` "Copyright 1988 by Dennis H. Klatt", `synscrip.c` 1987) was copied
 into this repository once, never built, and has been removed; it is in xkl under `src/xkl_linux/syn/`.
 
-**Differences from xkl.** Two files differ from xkl's, both by a few lines and both meant to change no number:
+**Differences from xkl.** Three files differ from xkl's, each by a few lines and all meant to change no number:
 `common/spectrum.c` makes the local variables of `pcode()` and `srsolv()` automatic instead of `static` (so that two
-analyses can run at once), and `common/wavio.c` makes two lookup tables `const`. The rest is byte-identical, checked
+analyses can run at once), `common/wavio.c` makes two lookup tables `const`, and
+`common/wavio.h` opens files in binary mode (2026-12; without it Windows reads only part of a sound). The rest is byte-identical, checked
 against xkl on 2026-12 (repeat it with `diff -r legacy/common ~/xkl/src/xkl_linux/common`, and the same for `lspecto`). `xkl/xkl_cbskrt.h`, `xkl/xklspec_analysis.c` and `xkl/xklspec_types.h` are new; see the table
 above.
 

@@ -15,9 +15,9 @@
 
 #define WAVE_VERSION 2     /* Version of .wav format */
 
-#define READ  "r"     /* Read flag for openWav */
-#define WRITE "w"     /* Write flag for openWav */
-#define APPEND "w+"   /* Append flag for openWav */
+#define READ  "rb"    /* Read flag for openWav; binary, or Windows cuts the audio short */
+#define WRITE "wb"    /* Write flag for openWav */
+#define APPEND "w+b"  /* Append flag for openWav */
 
 #ifndef ERROR
 #define ERROR -1

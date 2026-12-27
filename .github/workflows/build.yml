@@ -1,9 +1,14 @@
-# Builds xkl-ws on macOS, Intel and Apple silicon, with scripts/build-macos.sh: it installs the
+# Builds xkl-ws on Windows (scripts/build-windows.ps1) and on macOS, Intel and Apple silicon. The
+# Windows job takes its libraries from vcpkg.json. The macOS jobs use scripts/build-macos.sh: it installs the
 # dependencies, builds, starts the service and asks it for one analysis. Apple silicon takes its
 # libraries from Homebrew; Intel, which Homebrew no longer builds packages for, from vcpkg.json.
 name: Build
 
+# Runs on main too: the libraries a run on main saves are the ones every pull request and tag can
+# use, while those a pull request saves are its own.
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -12,10 +17,12 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   macos:
+    # Not on a push in a private copy of this repository, where the minutes are paid for.
+    if: github.event_name != 'push' || github.repository == 'speech-coder/xkl-ws'
     strategy:
       fail-fast: false
       matrix:
@@ -56,11 +63,16 @@ jobs:
           "$XKL_VCPKG_ROOT/vcpkg" install --triplet x64-osx-release --host-triplet x64-osx-release \
             --x-install-root=build-macos/vcpkg_installed
 
+      - name: Count the built libraries
+        if: always() && matrix.deps == 'vcpkg'
+        shell: bash
+        run: echo "VCPKG_CACHE_COUNT=$(find "$RUNNER_TEMP/vcpkg-cache" -name '*.zip' | wc -l | tr -d ' ')" >> "$GITHUB_ENV"
+
       - uses: actions/cache/save@v4
         if: always() && matrix.deps == 'vcpkg'
         with:
           path: ${{ runner.temp }}/vcpkg-cache
-          key: vcpkg-${{ matrix.name }}-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}
+          key: vcpkg-${{ matrix.name }}-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_CACHE_COUNT }}
 
       # The script ends well whatever happens, so that a person gets the whole log: here a step
       # it marks as not done fails the job.
@@ -79,3 +91,52 @@ jobs:
           name: logs-${{ matrix.name }}
           path: build-macos*.log
           retention-days: 14
+
+  windows:
+    if: github.event_name != 'push' || github.repository == 'speech-coder/xkl-ws'
+    name: windows-x64
+    runs-on: windows-2025
+    timeout-minutes: 240
+    env:
+      # vcpkg's own, older CMake: boost-locale does not configure with the CMake 4.5 of this runner.
+      VCPKG_FORCE_DOWNLOADED_BINARIES: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: vcpkg
+        shell: pwsh
+        run: |
+          git clone -q https://github.com/microsoft/vcpkg "$env:RUNNER_TEMP\vcpkg"
+          git -C "$env:RUNNER_TEMP\vcpkg" checkout -q (Get-Content vcpkg.json | ConvertFrom-Json).'builtin-baseline'
+          & "$env:RUNNER_TEMP\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\vcpkg-cache" | Out-Null
+          "XKL_VCPKG_ROOT=$env:RUNNER_TEMP\vcpkg" >> $env:GITHUB_ENV
+          "VCPKG_DEFAULT_BINARY_CACHE=$env:RUNNER_TEMP\vcpkg-cache" >> $env:GITHUB_ENV
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-windows-x64-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}
+          restore-keys: vcpkg-windows-x64-${{ hashFiles('vcpkg.json') }}-
+
+      - name: Libraries from vcpkg
+        shell: pwsh
+        timeout-minutes: 210
+        run: >
+          & "$env:XKL_VCPKG_ROOT\vcpkg.exe" install --triplet x64-windows-static-release
+          --host-triplet x64-windows-static-release --x-install-root=build-windows/vcpkg_installed
+
+      - name: Count the built libraries
+        if: always()
+        shell: bash
+        run: echo "VCPKG_CACHE_COUNT=$(find "$RUNNER_TEMP/vcpkg-cache" -name '*.zip' | wc -l | tr -d ' ')" >> "$GITHUB_ENV"
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-windows-x64-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_CACHE_COUNT }}
+
+      - name: Build and check
+        shell: pwsh
+        run: ./scripts/build-windows.ps1

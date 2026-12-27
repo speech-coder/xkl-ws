@@ -21,6 +21,11 @@ elseif(UNIX AND NOT APPLE)
                    "set MYSQL_LIBRARIES and MYSQL_INCLUDE_DIRS for this machine")
 endif()
 
+if(WIN32)
+    # <windows.h> arrives through Drogon: keep its min/max macros out of std::min and std::max.
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
+endif()
+
 find_package(Threads REQUIRED)
 find_package(Drogon CONFIG REQUIRED)
 find_package(yaml-cpp REQUIRED)
@@ -91,7 +96,9 @@ add_library(xkl-core STATIC
 )
 target_include_directories(xkl-core PUBLIC legacy/common legacy/xkl)
 target_compile_options(xkl-core PRIVATE ${XKL_LEGACY_C_FLAGS})
-target_link_libraries(xkl-core PUBLIC m)
+if(NOT WIN32)
+    target_link_libraries(xkl-core PUBLIC m) # MSVC's maths functions are in its C runtime
+endif()
 
 add_executable(xkl-ws
     src/main.cpp
@@ -115,6 +122,12 @@ target_link_libraries(xkl-ws PRIVATE
     OpenSSL::SSL
     OpenSSL::Crypto
 )
+
+# The service gets file names as UTF-8 and opens them with fopen: on Windows that needs the
+# program to say that UTF-8 is its code page, or a name with an accented letter is not found.
+if(MSVC)
+    target_sources(xkl-ws PRIVATE src/windows/utf8.manifest)
+endif()
 
 # Characterization harness: captures raw legacy analysis output so the global
 # refactor can be shown to change nothing. See tests/characterize.c.
@@ -143,7 +156,7 @@ target_compile_options(xkl-lspecto-reference PRIVATE ${XKL_LEGACY_C_FLAGS})
 # lspecto's getspec() calls pcode(), which lives in common/spectrum.c - shared
 # by both trees and shipped in xkl-core. So the reference tree depends on the
 # library rather than duplicating it; linking both gives one copy of common/.
-target_link_libraries(xkl-lspecto-reference PUBLIC xkl-core m)
+target_link_libraries(xkl-lspecto-reference PUBLIC xkl-core)
 
 # ---------------------------------------------------------------------------
 # xkl-io: decoding and, later, URI I/O. C++ over the legacy C, so that the
