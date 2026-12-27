@@ -46,6 +46,10 @@ for ($i = 0; $i -lt $rate; $i++) {
 }
 $writer.Close()
 
+if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) {
+    Remove-Item -Recurse -Force $work
+    throw "port $port is taken (an earlier xkl-ws?): the check would ask that program instead"
+}
 $server = Start-Process $exe -ArgumentList '--config', 'config/config.yaml', '--listen', "127.0.0.1:$port" `
     -PassThru -NoNewWindow -RedirectStandardOutput "$work\out.log" -RedirectStandardError "$work\err.log"
 try {

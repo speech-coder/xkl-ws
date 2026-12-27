@@ -17,7 +17,7 @@
 
 #define READ  "rb"    /* Read flag for openWav; binary, or Windows cuts the audio short */
 #define WRITE "wb"    /* Write flag for openWav */
-#define APPEND "w+"   /* Append flag for openWav */
+#define APPEND "w+b"  /* Append flag for openWav */
 
 #ifndef ERROR
 #define ERROR -1
