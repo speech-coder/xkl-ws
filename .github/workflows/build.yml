@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # vcpkg's own CMake, not the runner's: boost-locale does not configure with CMake 4.5.
+  VCPKG_FORCE_DOWNLOADED_BINARIES: 1
+
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -103,9 +107,6 @@ jobs:
     name: windows-x64
     runs-on: windows-2025
     timeout-minutes: 240
-    env:
-      # vcpkg's own, older CMake: boost-locale does not configure with the CMake 4.5 of this runner.
-      VCPKG_FORCE_DOWNLOADED_BINARIES: 1
     steps:
       - uses: actions/checkout@v4
 
