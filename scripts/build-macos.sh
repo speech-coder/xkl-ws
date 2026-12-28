@@ -113,8 +113,10 @@ SUMMARY+=("ok       the machine")
 
 # 2 -----------------------------------------------------------------------------------------------
 # With XKL_VCPKG_ROOT set (a vcpkg checkout), the libraries come from vcpkg.json instead of Homebrew,
-# which no longer ships ready-made packages for Intel Macs. They are linked into xkl-ws itself.
-TRIPLET="${XKL_VCPKG_TRIPLET:-x64-osx-release}"
+# and are linked into xkl-ws itself, as releases need. (Homebrew no longer ships ready-made packages
+# for Intel Macs.)
+if [ "$(uname -m)" = arm64 ]; then ARCH=arm64; else ARCH=x64; fi
+TRIPLET="${XKL_VCPKG_TRIPLET:-$ARCH-osx-release}"
 if [ -n "${XKL_VCPKG_ROOT:-}" ]; then
     CMAKE_DEPS=(-DCMAKE_TOOLCHAIN_FILE="$XKL_VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
         -DVCPKG_TARGET_TRIPLET="$TRIPLET" -DVCPKG_HOST_TRIPLET="$TRIPLET"

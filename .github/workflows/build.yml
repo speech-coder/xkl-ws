@@ -1,7 +1,7 @@
 # Builds xkl-ws on Windows (scripts/build-windows.ps1) and on macOS, Intel and Apple silicon. The
-# Windows job takes its libraries from vcpkg.json. The macOS jobs use scripts/build-macos.sh: it installs the
-# dependencies, builds, starts the service and asks it for one analysis. Apple silicon takes its
-# libraries from Homebrew; Intel, which Homebrew no longer builds packages for, from vcpkg.json.
+# libraries come from vcpkg.json on all three and are linked into the program, so it runs where
+# nothing has been installed. The macOS jobs use scripts/build-macos.sh, which builds, starts the
+# service and asks it for one analysis.
 name: Build
 
 # Runs on main too: the libraries a run on main saves are the ones every pull request and tag can
@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # vcpkg's own CMake, not the runner's: boost-locale does not configure with CMake 4.5.
+  VCPKG_FORCE_DOWNLOADED_BINARIES: 1
+
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -27,8 +31,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macos-arm64, os: macos-15, deps: brew }
-          - { name: macos-x64, os: macos-15-intel, deps: vcpkg }
+          - { name: macos-arm64, os: macos-15, triplet: arm64-osx-release }
+          - { name: macos-x64, os: macos-15-intel, triplet: x64-osx-release }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
@@ -36,7 +40,6 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: vcpkg
-        if: matrix.deps == 'vcpkg'
         run: |
           git clone -q https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg"
           git -C "$RUNNER_TEMP/vcpkg" checkout -q "$(python3 -c 'import json; print(json.load(open("vcpkg.json"))["builtin-baseline"])')"
@@ -50,26 +53,24 @@ jobs:
 
       # Built libraries are kept from run to run, also from one that failed: the first build is long.
       - uses: actions/cache/restore@v4
-        if: matrix.deps == 'vcpkg'
         with:
           path: ${{ runner.temp }}/vcpkg-cache
           key: vcpkg-${{ matrix.name }}-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}
           restore-keys: vcpkg-${{ matrix.name }}-
 
       - name: Libraries from vcpkg
-        if: matrix.deps == 'vcpkg'
         timeout-minutes: 210
         run: |
-          "$XKL_VCPKG_ROOT/vcpkg" install --triplet x64-osx-release --host-triplet x64-osx-release \
+          "$XKL_VCPKG_ROOT/vcpkg" install --triplet ${{ matrix.triplet }} --host-triplet ${{ matrix.triplet }} \
             --x-install-root=build-macos/vcpkg_installed
 
       - name: Count the built libraries
-        if: always() && matrix.deps == 'vcpkg'
+        if: always()
         shell: bash
         run: echo "VCPKG_CACHE_COUNT=$(find "$RUNNER_TEMP/vcpkg-cache" -name '*.zip' | wc -l | tr -d ' ')" >> "$GITHUB_ENV"
 
       - uses: actions/cache/save@v4
-        if: always() && matrix.deps == 'vcpkg'
+        if: always()
         with:
           path: ${{ runner.temp }}/vcpkg-cache
           key: vcpkg-${{ matrix.name }}-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_CACHE_COUNT }}
@@ -85,6 +86,15 @@ jobs:
           fi
           grep -q '^=========== summary' build-macos.log
 
+      # A library from Homebrew would be missing on the user's Mac.
+      - name: Check it needs only what macOS has
+        run: |
+          libs="$(otool -L build-macos/xkl-ws | tail -n +2)"
+          echo "$libs"
+          if echo "$libs" | grep -vE '^[[:space:]]*(/usr/lib/|/System/Library/)'; then
+            exit 1
+          fi
+
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -97,9 +107,6 @@ jobs:
     name: windows-x64
     runs-on: windows-2025
     timeout-minutes: 240
-    env:
-      # vcpkg's own, older CMake: boost-locale does not configure with the CMake 4.5 of this runner.
-      VCPKG_FORCE_DOWNLOADED_BINARIES: 1
     steps:
       - uses: actions/checkout@v4
 
