@@ -39,7 +39,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: vcpkg
         run: |
@@ -54,7 +54,7 @@ jobs:
           echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
 
       # Built libraries are kept from run to run, also from one that failed: the first build is long.
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/vcpkg-cache
           key: vcpkg-${{ matrix.name }}-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}
@@ -71,7 +71,7 @@ jobs:
         shell: bash
         run: echo "VCPKG_CACHE_COUNT=$(find "$RUNNER_TEMP/vcpkg-cache" -name '*.zip' | wc -l | tr -d ' ')" >> "$GITHUB_ENV"
 
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v6
         if: always()
         with:
           path: ${{ runner.temp }}/vcpkg-cache
@@ -104,7 +104,7 @@ jobs:
           python3 scripts/package.py --name ${{ matrix.name }} --version "$version" --binary build-macos/xkl-ws \
             --installed build-macos/vcpkg_installed/${{ matrix.triplet }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: xkl-ws-${{ matrix.name }}
           path: dist/*
@@ -112,7 +112,7 @@ jobs:
           if-no-files-found: error
 
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: logs-${{ matrix.name }}
           path: build-macos*.log
@@ -124,7 +124,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 240
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: vcpkg
         shell: pwsh
@@ -136,7 +136,7 @@ jobs:
           "XKL_VCPKG_ROOT=$env:RUNNER_TEMP\vcpkg" >> $env:GITHUB_ENV
           "VCPKG_DEFAULT_BINARY_CACHE=$env:RUNNER_TEMP\vcpkg-cache" >> $env:GITHUB_ENV
 
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/vcpkg-cache
           key: vcpkg-windows-x64-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}
@@ -154,7 +154,7 @@ jobs:
         shell: bash
         run: echo "VCPKG_CACHE_COUNT=$(find "$RUNNER_TEMP/vcpkg-cache" -name '*.zip' | wc -l | tr -d ' ')" >> "$GITHUB_ENV"
 
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v6
         if: always()
         with:
           path: ${{ runner.temp }}/vcpkg-cache
@@ -171,7 +171,7 @@ jobs:
           python scripts/package.py --name windows-x64 --version "$version" --binary build-windows/Release/xkl-ws.exe \
             --installed build-windows/vcpkg_installed/x64-windows-static-release
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: xkl-ws-windows-x64
           path: dist/*
@@ -185,7 +185,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Fetch it
         run: |
@@ -203,7 +203,7 @@ jobs:
           tar -czf "$GITHUB_WORKSPACE/dist/libsoxr-source.tar.gz" -C "$RUNNER_TEMP" libsoxr-source
           tar -tzf "$GITHUB_WORKSPACE/dist/libsoxr-source.tar.gz"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: xkl-ws-libsoxr-source
           path: dist/*
@@ -218,9 +218,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: xkl-ws-*
           path: dist
