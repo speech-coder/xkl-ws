@@ -9,6 +9,8 @@ name: Build
 on:
   push:
     branches: [main]
+    # A version tag makes the release, once the owner approves it.
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -95,6 +97,20 @@ jobs:
             exit 1
           fi
 
+      - name: Package
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; else version="dev-${GITHUB_SHA:0:7}"; fi
+          python3 scripts/package.py --name ${{ matrix.name }} --version "$version" --binary build-macos/xkl-ws \
+            --installed build-macos/vcpkg_installed/${{ matrix.triplet }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xkl-ws-${{ matrix.name }}
+          path: dist/*
+          retention-days: 14
+          if-no-files-found: error
+
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -147,3 +163,73 @@ jobs:
       - name: Build and check
         shell: pwsh
         run: ./scripts/build-windows.ps1
+
+      - name: Package
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; else version="dev-${GITHUB_SHA:0:7}"; fi
+          python scripts/package.py --name windows-x64 --version "$version" --binary build-windows/Release/xkl-ws.exe \
+            --installed build-windows/vcpkg_installed/x64-windows-static-release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xkl-ws-windows-x64
+          path: dist/*
+          retention-days: 14
+          if-no-files-found: error
+
+  # libsoxr is LGPL and is inside the program: a release offers its source, as vcpkg builds it.
+  soxr-source:
+    if: github.event_name != 'push' || github.repository == 'speech-coder/xkl-ws'
+    name: libsoxr source
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch it
+        run: |
+          git clone -q https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg"
+          git -C "$RUNNER_TEMP/vcpkg" checkout -q "$(python3 -c 'import json; print(json.load(open("vcpkg.json"))["builtin-baseline"])')"
+          cd "$RUNNER_TEMP/vcpkg"
+          ./bootstrap-vcpkg.sh -disableMetrics
+          ./vcpkg install soxr --only-downloads
+          # The upstream archive, and vcpkg's recipe with its patches.
+          mkdir -p "$RUNNER_TEMP/libsoxr-source/upstream"
+          find downloads -maxdepth 1 -type f -iname '*soxr*' -exec cp {} "$RUNNER_TEMP/libsoxr-source/upstream/" \;
+          test -n "$(ls "$RUNNER_TEMP/libsoxr-source/upstream")"
+          cp -r ports/soxr "$RUNNER_TEMP/libsoxr-source/vcpkg-port"
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          tar -czf "$GITHUB_WORKSPACE/dist/libsoxr-source.tar.gz" -C "$RUNNER_TEMP" libsoxr-source
+          tar -tzf "$GITHUB_WORKSPACE/dist/libsoxr-source.tar.gz"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xkl-ws-libsoxr-source
+          path: dist/*
+          retention-days: 14
+          if-no-files-found: error
+
+  release:
+    if: github.repository == 'speech-coder/xkl-ws' && github.ref_type == 'tag'
+    needs: [macos, windows, soxr-source]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: xkl-ws-*
+          path: dist
+          merge-multiple: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum * > ../SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" dist/* SHA256SUMS --verify-tag --prerelease \
+            --title "xkl-ws $GITHUB_REF_NAME (early release)" --notes-file .github/release-notes.md
