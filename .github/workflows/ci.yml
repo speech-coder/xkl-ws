@@ -43,7 +43,7 @@ jobs:
             libdrogon-dev uuid-dev zlib1g-dev libbrotli-dev libpq-dev libsqlite3-dev libhiredis-dev libmysqlclient-dev \
             libarrow-dev libyaml-cpp-dev libcurl4-openssl-dev libssl-dev libjsoncpp-dev libsoxr-dev
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Debug with the Arrow examples, as the development build is configured: the numeric
       # baseline was captured from it, and run-all.sh builds the Arrow targets only when ON.
